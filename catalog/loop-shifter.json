@@ -1,0 +1,14 @@
+{
+  "id": "loop-shifter",
+  "name": "Loop Shifter",
+  "author": "ECHOSCAPE",
+  "repo": "Echoscape/LOOP-SHIFTER-MPC-VST",
+  "kind": "instrument",
+  "style": "sampler",
+  "license": "CHOOSE-A-LICENSE",
+  "summary": "4-track loop slicer and shuffler synced to MPC tempo, with a built-in browser for the MPC's drives.",
+  "tags": ["loop", "slicer", "shuffle", "stutter", "sampler"],
+  "source_available": true,
+  "screenshot": "https://raw.githubusercontent.com/Echoscape/LOOP-SHIFTER-MPC-VST/main/previews/catalog-screenshot.png",
+  "asset_pattern": "*-mpc-aarch64.zip"
+}

@@ -1,0 +1,24 @@
+Loop Shifter - adding your own loops
+====================================
+
+Easiest: use the BROWSE page to load WAVs from any drive into any slot.
+Those loads are saved with your project. The files below replace the
+built-in loops for good instead.
+
+Each track has 4 loop slots. To replace a built-in loop, put a WAV file here:
+
+  Track1/1.wav  Track1/2.wav  Track1/3.wav  Track1/4.wav
+  Track2/1.wav  ...
+  Track3/1.wav  ...
+  Track4/1.wav  ...
+
+- Any WAV format works (16/24/32-bit, float, any sample rate). Stereo is mixed to mono.
+- Max length: 16 seconds.
+- Cut loops to an exact number of bars (1, 2, 4 or 8) and set the track's "Bars" to match.
+- Restart the MPC (or reload the plugin) after adding files.
+- Slots without a file use the built-in loops (120 BPM, A minor):
+    Track 1 drums, Track 2 bass, Track 3 chords, Track 4 percussion / plucks.
+
+Tip: set "Loop Sync" to Repitch if your loops are at a different tempo from your project.
+In "Slice" mode slices play at their original speed, which gives gaps or overlaps at
+other tempos (often a nice chopped effect).

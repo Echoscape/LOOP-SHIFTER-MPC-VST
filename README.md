@@ -1,143 +1,152 @@
-![Loop Shifter](previews/banner.png)
+# Loop Shifter 2.1 — ECHOSCAPE
 
-# Loop Shifter 2.0 — ECHOSCAPE
+![Loop Shifter](art/browser-tile-270x110.png)
 
-A 4-track loop slicer and shuffler for MPC standalone, in the spirit of Loopmix.
-Each track chops a loop into 8, 16 or 32 slices, plays them in sync with the MPC's tempo, and
-lets you shuffle, scramble, reverse and stutter the slices. Version 2.0 adds a file browser
-built in to the plugin, so you can load loops from the MPC's drives without leaving it.
+A **4-track loop remixer and sequencer** that runs natively on MPC standalone hardware (MPC OS 3.10.1+, External Plugin Support on).
 
-## Previews
+Each track slices its loop into 16th notes and re-sequences the slices, locked to the MPC's tempo. Amount knobs set how far the remix goes. **12 variations** sit on your pads as remix keys, with C as the untouched loop. Per-track effects and a shared delay and reverb finish it off.
 
-![Loop Shifter main screen](previews/catalog-screenshot.png)
+It ships with 16 built-in loops (drums, bass, chords, percussion; 120 BPM, A minor), so it plays straight away. **Version 2.1 adds a file browser inside the plugin**: load any WAV from the MPC's drives into any track's loop slot without leaving the plugin, and audition files before you load them.
 
-![Built-in file browser](previews/browser-preview.png)
+## Download
 
-These pictures are drawn from the plugin's layout and colours by `tools/make_art.py`. They are
-not photos of the hardware, so swap in real MPC screenshots once you have them.
-
-**Audio** (a chiptune arp loop at 140 BPM, played through Loop Shifter's real slice engine):
-
-| Preview | What you hear |
+| Zip | For |
 |---|---|
-| [00-source-loop.mp3](previews/audio/00-source-loop.mp3) | The 2-bar loop on its own |
-| [01-shuffle.mp3](previews/audio/01-shuffle.mp3) | **Shuffle**: Amount 60%, Reverse 20%, Stutter 25% |
-| [02-scramble.mp3](previews/audio/02-scramble.mp3) | **Scramble**: every slice once, in a new order |
-| [03-reverse-stutter.mp3](previews/audio/03-reverse-stutter.mp3) | Original order with some reverse and stutter steps |
-| [04-performance.mp3](previews/audio/04-performance.mp3) | 12 bars of pad presses: original, two shuffles, scramble, 32 slices, back to the original |
+| [Loop_Shifter_2.1.0_MPC_Gen1_32bit.zip](releases/Loop_Shifter_2.1.0_MPC_Gen1_32bit.zip) | MPC X / X SE, Live, Live II, One, One+, Key 61, Key 37, Force (32-bit) |
+| [Loop_Shifter_2.1.0_MPC_Gen2_64bit.zip](releases/Loop_Shifter_2.1.0_MPC_Gen2_64bit.zip) | MPC Live III, MPC XL (64-bit) |
+| [Loop_Shifter_2.1.0_Windows_VST3.zip](releases/Loop_Shifter_2.1.0_Windows_VST3.zip) | 64-bit Windows 10/11 VST3 hosts |
+| [Loop_Shifter_2.1.0_CLAP_Windows_Linux.zip](releases/Loop_Shifter_2.1.0_CLAP_Windows_Linux.zip) | 64-bit CLAP hosts on Windows and Linux |
 
-To render them again: `g++ -std=c++17 -O2 -ISource tools/render_previews.cpp Source/core/SliceEngine.cpp -o render_previews && ./render_previews previews/audio`
-(this writes WAVs, which you can convert to MP3 with ffmpeg).
+**MPC:** copy the folder `ECHOSCAPE - VST - Loop Shifter` into `VST2 Plugins` at the top of a USB drive or SD card (or the internal drive), then restart. Needs MPC OS 3.10.1 or later with Preferences > Enhancements (Beta) > **Enable Enhancements** and **External Plugin Support** turned on. It's listed under External Plugins, and with its own tile in Sounds > INSTRUMENTS.
+**Windows VST3:** copy `Loop Shifter.vst3` into `C:\Program Files\Common Files\VST3\`. **CLAP:** Windows `C:\Program Files\Common Files\CLAP\`, Linux `~/.clap/`. Copy the whole folder from the zip: the built-in loop folder travels with the plugin.
 
-## Finding it on the MPC
+## Screens
 
-<img src="previews/mpc-browser-tile.png" width="270" alt="MPC browser tile">
-
-- **MPC browser and search:** MPC OS shows a 270×110 tile for the plugin in **Sounds > INSTRUMENTS**
-  when the plugin's folder contains `Plugin Skins/browser_images/soundsmode.png`. That file is in
-  [`mpc/`](mpc/). The tile also needs a Default preset before tapping it opens the plugin; see
-  [`mpc/README.md`](mpc/README.md).
-- **OpenMPC Plugin Manager:** each catalog card shows the entry's `screenshot`, at 1280×628.
-  [`catalog/loop-shifter.json`](catalog/loop-shifter.json) is a draft entry that points at
-  `previews/catalog-screenshot.png`. To be listed, open a pull request adding it as
-  `catalog/plugins/loop-shifter.json` to
-  [open-mpc/mpc-vst-plugins](https://github.com/open-mpc/mpc-vst-plugins), after publishing a
-  release zip that matches `asset_pattern`. The catalog only takes plugins whose source is public,
-  and the screenshot link only works once this repo is public.
-
-## The file browser
-
-Tap a track's name (or **Browse**) to open it. It shows the same drives the MPC's own browser shows.
-
-- **Drives:** every drive mounted under `/media` is listed: internal storage, the internal
-  SD card, and any USB stick or SD card you plug in. Tap **Rescan** after plugging a drive in.
-  The internal drive is labelled "Internal". Other drives keep their volume name, like they do on the MPC.
-- **Navigating:** tap a folder to open it (one tap, like the MPC). **Up** goes to the parent
-  folder but never above the drive. **Back** goes to the last folder you were in. On a keyboard,
-  Backspace goes up, Enter loads and Space previews.
-- **Preview:** with **Auto-preview** on, tapping a file plays it. **Preview/Stop** does it by hand.
-  The preview has its own level parameter.
-- **Load to track 1–4:** pick a track, then double-tap a file or press **Load**.
-- **Search:** type in the search box to search the whole current drive, including subfolders.
-  Every word has to match, so "dreamy loop" finds "Dreamy Keys Loop.flac". Results show which folder each file is in.
-- **Favourites / Recent:** **+ Fav** stars the selected file, or the current folder if nothing is
-  selected. Recent lists the last 30 loops you loaded. Both are saved, along with the last folder you were in.
-- **File types:** WAV, AIFF, FLAC, OGG and MP3. Hidden and system files (like `.Trash`) are not shown.
-  Tick **All files** to see everything.
-- **Recall:** each track's file path and slice pattern are saved with your MPC project. If a file
-  has moved, the track says "Missing: name". Tap it to find the file again.
-- On a computer you can also drag files onto a track.
-
-## Playing it
-
-| Control | What it does |
+| | |
 |---|---|
-| Step grid | Drag a cell up or down to change which slice it plays. Tap it to cycle the step FX: reverse, stutter, both, mute, none |
-| Shuffle | Swaps random steps for random slices (how many depends on **Amount**), and rolls reverse/stutter using **Reverse** and **Stutter** |
-| Scramble | Plays every slice exactly once, in a new order |
-| Reset | Goes back to the original order |
-| Slices / Bars | How many slices, and how long the loop is. Bars is guessed when you load a loop |
+| ![MAIN](art/screen-main.png) | ![BROWSE](art/screen-browse.png) |
+| ![TRACK 1](art/screen-track-1.png) | ![TRACK 2](art/screen-track-2.png) |
 
-**MIDI from MPC pads:** notes 36–39 (C1–D#1) shuffle tracks 1–4. Notes 40–43 (E1–G1) reset them.
-Each track also has a **Shuffle Trigger** parameter that you can put on a Q-Link or automate.
+## What 2.1 is
 
-Slices play in time with the tempo by changing their pitch (like Loopmix's default mode). When the
-MPC transport is stopped, the plugin is silent except for the browser preview.
+This repo used to hold **Loop Shifter 2.0**, a JUCE build with a full file browser. 2.1 merges the two Loop Shifters into one plugin built with the MPC Plugin SDK:
 
-## Building
+- **From 1.0 (SDK):** the remix engine, 12 pad variations, Evolve, Remix, Swing, per-track shuffle / reverse / density / pitch / dynamics / ratchets, filter, crush, delay and reverb, 16 built-in loops, and ready-to-install builds for every MPC.
+- **From 2.0 (JUCE):** the file browser: the MPC's drives, folder navigation, natural sorting, Favourites, Recent and loaded files saved with the project (`src/BrowserModel.*` is 2.0's browser code), plus the MPC browser tile.
+- The 2.0 JUCE source, its previews and its notes are kept on the [`juce-2.0`](../../tree/juce-2.0) branch.
+- Not carried over from 2.0 (an MPC plugin screen can't show them): the on-screen step grid, text search, drag and drop, and AIFF / FLAC / OGG / MP3 files (2.1 loads WAV only).
 
-```bash
-git clone https://github.com/juce-framework/JUCE.git     # JUCE 7 or 8
-cmake -S . -B build -DJUCE_DIR=./JUCE -DCMAKE_BUILD_TYPE=Release
-cmake --build build --config Release
-```
+## Quick start
 
-That build makes the desktop VST3 and Standalone versions.
+1. Load **Loop Shifter** on a plugin track and press Play on the MPC. The loops play in sync.
+2. Play pads, or send MIDI notes from the track, to switch variations:
+   - **C** = Orig
+   - **C#** … **B** = Var 1 … Var 11 (any octave)
+3. Turn **Shuffle / Reverse / Repeat** on each track page to push the remix further.
+4. Flip **Remix** for a whole new set of 12 variations.
 
-**For the MPC itself:** MPC OS standalone loads **VST2** plugins (the VST2 interface in Akai's MPC
-Plugin SDK), not VST3. Point `LS_VST2_SDK` at the VST2 headers and cross-compile for the MPC's CPU
-(aarch64 for the MPC Live 3 and other Gen2 models):
+While the MPC is stopped, holding a pad plays the loops from the top, so you can audition.
 
-```bash
-cmake -S . -B build-mpc -DJUCE_DIR=./JUCE -DLS_VST2_SDK=<path to VST2 headers> \
-      -DCMAKE_TOOLCHAIN_FILE=<MPC aarch64 toolchain> -DCMAKE_BUILD_TYPE=Release
-cmake --build build-mpc --target LoopShifter_VST
-```
+## Pages (Q-Link groups are rows of four)
 
-Open MPC's release workflow can then package the plugin into the `-mpc-aarch64.zip` that the
-Plugin Manager installs. Its docs say to build against glibc 2.31 so the plugin loads on older MPC OS versions too.
+**MAIN**
 
-The browser and slice engine don't need JUCE, and they have unit tests:
+| Control | Does |
+|---|---|
+| Variation | Orig or Var 1–11. MIDI notes change it too. |
+| Evolve | Re-rolls a few steps every bar so the remix keeps drifting |
+| Swing | Delays every odd 16th |
+| Output | Master level |
+| Remix | Any flip re-rolls every variation. The new set is saved with the project. |
+| Play Mode | *Transport*: plays with the MPC. *MIDI Hold*: plays only while a note is held, always from the top. |
+| Loop Sync | *Slice*: slices play at their original speed. *Repitch*: slices are sped up or slowed down to fit the tempo. |
+| Delay Time / Delay Fdbk | Tempo-synced ping-pong delay (1/16 to 1/2, dotted options) |
+| Verb Size | Reverb size |
 
-```bash
-cmake -S . -B build-tests -DLS_TESTS_ONLY=ON && cmake --build build-tests && ctest --test-dir build-tests
-```
+**TRACK 1–4**
 
-## Things to check on the hardware
+| Control | Does |
+|---|---|
+| Loop | Slot 1–4 |
+| Bars | Length of the loop (1/2/4/8 bars). It sets how many slices there are. |
+| Tune | ±12 semitones |
+| Level | Track level |
+| Shuffle | Chance that a step plays a different slice |
+| Reverse | Chance that a slice plays backwards |
+| Density | 100% = every step plays; lower = gaps |
+| Pitch | Chance of a jump of +12, −12, +7, −5 or +24 semitones |
+| Dynamics | Random step volume |
+| Repeat | Chance of ratchets (2–4 retriggers inside a step) |
+| Filter | Left = low-pass, right = high-pass, centre = off |
+| Crush | Bit and sample-rate reduction |
+| Delay / Reverb | Send amounts |
+| Pan / Mute | Pan and mute |
 
-- **Drive names:** the internal drive is labelled using the mount names `az01-internal` and
-  `az01-internal-sd`. These names have not been checked on a current MPC OS version. If they are
-  different, drives still show up, just under their raw folder names. You can change the labels in
-  `BrowserModel::labelForDrive`, or add fixed folders with `configureDrives(...)`.
-- **Saved settings:** favourites go in the plugin's app-data folder. If that folder is read-only on
-  the MPC, they are saved to `ECHOSCAPE/LoopShifter/` on the first drive that can be written to.
-- **Memory:** loops longer than 5 minutes are refused, so the MPC doesn't run low on RAM.
+The amounts are chances applied to a fixed random table, so a variation always plays the same remix. Turning a knob *morphs* it rather than randomising it.
 
-## Project layout
+## BROWSE page (new in 2.1)
 
-```
-Source/core/BrowserModel.*   drives, folders, search, favourites (no JUCE)
-Source/core/SliceEngine.*    slice playback and shuffling (no JUCE, safe on the audio thread)
-Source/ui/BrowserPanel.*     touch-friendly browser screen
-Source/PluginProcessor.*     parameters, loading in the background, preview, saving state
-Source/PluginEditor.*        track strips and step grid
-tests/core_tests.cpp         58 unit tests
-tools/render_previews.cpp    renders the audio previews with the real engine
-tools/make_art.py            draws the tile, catalog screenshot, browser preview and banner
-previews/                    images and audio previews
-mpc/                         files that ship in the MPC plugin folder (browser tile)
-catalog/loop-shifter.json    draft OpenMPC catalog entry
-```
+Load loops from the MPC's internal storage, SD card or USB drives straight into a track.
+
+| Control | Does |
+|---|---|
+| Place | Favourites, Recent, Plugin Loops, then every drive the MPC has mounted (Internal, SD, USB sticks). Drives you plug in appear within a couple of seconds. |
+| Folder | Picks a folder in the current place. The first entry, `< Name`, is the folder you're in: open it to go up one level. |
+| Open | Tap to open the folder Folder points at. |
+| Favourite | Tap to add or remove the folder you're in from **Favourites**. |
+| File | Picks a WAV in the folder (other files are hidden). |
+| Prev / Next | Tap to step one file back or forward. |
+| Audition | On: plays the highlighted file, looping at its own speed, and follows File as you scroll. |
+| Load To / Slot | Which track and which of its 4 loop slots the file goes into. |
+| Load | Tap to load the highlighted file. The track switches to that slot so you hear it straight away. |
+| Auto Bars | On: sets the track's **Bars** from the file's length and the current tempo (1, 2, 4 or 8). |
+
+The two-position switches (Open, Favourite, Prev, Next, Load) are buttons: every tap acts, whichever way the switch ends up.
+
+- The files you load are saved with the project and with plugin presets, and load again when you reopen them. If a file has moved, that slot falls back to its built-in loop.
+- Favourites and Recent are kept in `Loop Shifter Places.txt` in the plugin folder.
+- Loops are mixed to mono and capped at 16 s; auditioning plays up to 30 s. WAV only (any bit depth and sample rate). Files over 80 MB are skipped.
+- All file work happens on a background thread, so browsing and loading never interrupt the audio. When a slot changes, that track restarts its current step with the new loop.
+
+## Your own loops (built in to the plugin folder)
+
+The BROWSE page is the easy way. You can also replace the built-in loops for good: put WAVs at `Content/Loops/Track1/1.wav` … `Track4/4.wav` inside the plugin folder, then restart the MPC. They show up in **Plugin Loops** on the BROWSE page too. See `Content/Loops/HOW TO ADD LOOPS.txt`.
+
+## Built-in programs
+
+Fresh Remix · Glitch Hop · Ambient Drift · Lo-Fi Chop · Straight Loops
+
+## Building from source
+
+This repo is an [MPC Plugin SDK](https://github.com/Echoscape/mpc-plugin-builder-sdk) project.
+
+1. Copy this repo's `plugin.json`, `ui.json`, `src/`, `Content/` and `assets/` into `plugins/Loop Shifter/` of the SDK.
+2. In the SDK folder: `python tools/build.py "plugins/Loop Shifter"`. The first build downloads the compiler.
+3. The MPC folder appears in `plugins/Loop Shifter/build/`.
+
+Desktop versions: `ports/vst3.cpp` and `ports/clap.cpp` include the plugin source and the shared wrappers in `ports/common/`; build them with any C++17 compiler against the VST3 or CLAP headers, adding `src/BrowserModel.cpp`.
+
+Browser test: see the top of [`tests/browse_test.cpp`](tests/browse_test.cpp).
+
+## Status
+
+- **2.1.0**: adds the BROWSE page. A browser test drives it like a user would, against a test folder tree: place list, folders, Up, natural sort ("Loop 2" before "Loop 10"), WAV-only lists, Prev/Next wrapping, Audition on/off and following the file, Load into a chosen track and slot, Auto Bars at 44.1 and 48 kHz, Favourites, Recent, and saving and restoring loaded files with a project (including 1.0 projects and moved files). 31 of 31 checks pass, clean under AddressSanitizer, UndefinedBehaviorSanitizer and ThreadSanitizer.
+- host_sim: 19/19 checks with the transport stopped, at block sizes 37/128/512 and 44.1/48 kHz (state save and restore, the parameter-0 quirk, NaN, denormals, clipping). With the transport running there's one expected warning: the loops keep playing after all-notes-off, because Transport mode follows the MPC's play button, not notes.
+- 1.0 driven test (8 bars, Orig → Var 1 → Var 3 + pitch → MIDI-selected Var 6 with Remix and ratchets): Orig repeats bar for bar (correlation 0.99), variations repeat exactly and differ from Orig, level stays within about 1.5 dB, no clicks. CPU about 0.7% of one desktop core.
+- 1.0 projects open in 2.1 unchanged; the new parameters are added after the old ones.
+- The MPC browser tile is in `Plugin Skins/browser_images/`. The 2.0 notes said the MPC only opens a plugin from its tile once it has at least one saved preset: if tapping the tile does nothing, load Loop Shifter from External Plugins once and save a preset called `Default`.
+- **Not yet run on MPC hardware.** The MPC's drive paths (`/media/...`) follow what the MPC's own file system uses; tell us if a drive doesn't show up.
+- Windows VST3 and CLAP (Windows and Linux) builds use the same engine and browser, starting from your home folder on a computer. In a DAW, Place / Folder / File show the names as their value text; Prev and Next may not move the File knob on screen in every host until you touch it.
+
+## Licence
+
+MIT. The built-in loops are synthesized by the plugin itself, so there are no third-party samples. The reverb is a Freeverb-style design (public-domain algorithm by Jezar at Dreampoint). The browser model (`src/BrowserModel.*`) comes from the Loop Shifter 2.0 JUCE build.
+
+## Also in this repo: Loop Shifter 2 (separate plugin)
+
+[`dist/`](dist/) holds the release zips of **Loop Shifter 2** 1.0.0, a different plugin (a 16-step sequencer per track with step glitch effects and a live glitch override). It installs as its own folder, `ECHOSCAPE - VST - Loop Shifter 2`, so it can sit next to Loop Shifter on the same MPC.
+
+- [MPC Gen1 (32-bit)](dist/ECHOSCAPE-Loop-Shifter-2-v1.0.0-MPC-Gen1.zip) · [MPC Gen2 (64-bit)](dist/ECHOSCAPE-Loop-Shifter-2-v1.0.0-MPC-Gen2.zip) · [Windows VST3](dist/ECHOSCAPE-Loop-Shifter-2-v1.0.0-Windows-VST3.zip) · [Windows CLAP](dist/ECHOSCAPE-Loop-Shifter-2-v1.0.0-Windows-CLAP.zip)
 
 ## Support ECHOSCAPE
 
@@ -145,12 +154,3 @@ If you enjoy this, you can support ECHOSCAPE and find more music and plugins her
 
 - **Bandcamp:** [thumper1.bandcamp.com](https://thumper1.bandcamp.com/)
 - **Ko-fi:** [ko-fi.com/jamiestarrmusic](https://ko-fi.com/jamiestarrmusic)
-
-## Downloads (version 1.0.0)
-
-- [`ECHOSCAPE-Loop-Shifter-2-v1.0.0-MPC-Gen1.zip`](dist/ECHOSCAPE-Loop-Shifter-2-v1.0.0-MPC-Gen1.zip): MPC Live, Live II, One, One+, X, X SE, Key 61/37, Force (32-bit)
-- [`ECHOSCAPE-Loop-Shifter-2-v1.0.0-MPC-Gen2.zip`](dist/ECHOSCAPE-Loop-Shifter-2-v1.0.0-MPC-Gen2.zip): MPC Live III, MPC XL and later (64-bit)
-- [`ECHOSCAPE-Loop-Shifter-2-v1.0.0-Windows-CLAP.zip`](dist/ECHOSCAPE-Loop-Shifter-2-v1.0.0-Windows-CLAP.zip): Windows 64-bit CLAP
-- [`ECHOSCAPE-Loop-Shifter-2-v1.0.0-Windows-VST3.zip`](dist/ECHOSCAPE-Loop-Shifter-2-v1.0.0-Windows-VST3.zip): Windows 64-bit VST3
-
-Install: copy the plugin folder from the MPC zip into a `VST2 Plugins` folder at the top of your MPC drive (see INSTALL.txt in each zip).

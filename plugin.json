@@ -1,0 +1,17 @@
+{
+  "name": "Loop Shifter",
+  "manufacturer": "ECHOSCAPE",
+  "version": "2.1.0",
+  "format": "vst2",
+  "kind": "instrument",
+  "uid": "ENeb",
+  "numInputs": 0,
+  "numOutputs": 2,
+  "category": "Sampler",
+  "file32": "VST/loop-shifter-arm32.so",
+  "file64": "VST/loop-shifter-arm64.so",
+  "description": "4-track loop remixer and sequencer: slices loops and re-sequences them with shuffle, reverse, density, pitch, dynamics and ratchets; 12 variations on MIDI notes; per-track filter, crush, delay and reverb.",
+  "author": "ECHOSCAPE",
+  "url": "",
+  "license": "MIT"
+}

@@ -33,7 +33,7 @@ BrowserModel::BrowserModel()
 // ---------------------------------------------------------------- file types
 const std::vector<std::string>& BrowserModel::audioExtensions()
 {
-    static const std::vector<std::string> exts { ".wav", ".aif", ".aiff", ".flac", ".ogg", ".mp3" };
+    static const std::vector<std::string> exts { ".wav" };   // Loop Shifter loads WAV only
     return exts;
 }
 
@@ -105,8 +105,11 @@ void BrowserModel::refreshDrives()
     for (auto& d : mounted) add (d.path, d.label);
 
     if (includeHome)
-        if (const char* h = std::getenv ("HOME"))
-            add (fs::path (h), "Home");
+    {
+        const char* h = std::getenv ("HOME");
+        if (h == nullptr || *h == 0) h = std::getenv ("USERPROFILE");   // Windows
+        if (h != nullptr && *h != 0) add (fs::path (h), "Home");
+    }
 }
 
 // ---------------------------------------------------------------- navigation
@@ -213,7 +216,7 @@ std::string BrowserModel::displayPath (const fs::path& p) const
         if (isUnder (p, d.path))
         {
             std::string out = d.label;
-            for (auto& part : p.lexically_normal().lexically_relative (d.path.lexically_normal()))
+            for (const auto& part : p.lexically_normal().lexically_relative (d.path.lexically_normal()))
                 if (! part.empty() && part != ".") out += " / " + part.string();
             return out;
         }

@@ -5,10 +5,17 @@
   "repo": "Echoscape/LOOP-SHIFTER-MPC-VST",
   "kind": "instrument",
   "style": "sampler",
-  "license": "CHOOSE-A-LICENSE",
-  "summary": "4-track loop slicer and shuffler synced to MPC tempo, with a built-in browser for the MPC's drives.",
-  "tags": ["loop", "slicer", "shuffle", "stutter", "sampler"],
+  "license": "MIT",
+  "summary": "4-track loop remixer synced to MPC tempo: 12 pad variations, shuffle/reverse/ratchet amounts, per-track FX, and a built-in browser for the MPC's drives.",
+  "tags": [
+    "loop",
+    "remix",
+    "slicer",
+    "shuffle",
+    "sampler",
+    "browser"
+  ],
   "source_available": true,
-  "screenshot": "https://raw.githubusercontent.com/Echoscape/LOOP-SHIFTER-MPC-VST/main/previews/catalog-screenshot.png",
-  "asset_pattern": "*-mpc-aarch64.zip"
+  "screenshot": "https://raw.githubusercontent.com/Echoscape/LOOP-SHIFTER-MPC-VST/main/art/catalog-1280x628.png",
+  "asset_pattern": "Loop_Shifter_*_MPC_Gen2_64bit.zip"
 }

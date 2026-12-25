@@ -1,4 +1,4 @@
-build*/
-/JUCE/
-*.wav
+build/
+__pycache__/
+drives/
 .DS_Store

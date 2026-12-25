@@ -145,3 +145,12 @@ If you enjoy this, you can support ECHOSCAPE and find more music and plugins her
 
 - **Bandcamp:** [thumper1.bandcamp.com](https://thumper1.bandcamp.com/)
 - **Ko-fi:** [ko-fi.com/jamiestarrmusic](https://ko-fi.com/jamiestarrmusic)
+
+## Downloads (version 1.0.0)
+
+- [`ECHOSCAPE-Loop-Shifter-2-v1.0.0-MPC-Gen1.zip`](dist/ECHOSCAPE-Loop-Shifter-2-v1.0.0-MPC-Gen1.zip): MPC Live, Live II, One, One+, X, X SE, Key 61/37, Force (32-bit)
+- [`ECHOSCAPE-Loop-Shifter-2-v1.0.0-MPC-Gen2.zip`](dist/ECHOSCAPE-Loop-Shifter-2-v1.0.0-MPC-Gen2.zip): MPC Live III, MPC XL and later (64-bit)
+- [`ECHOSCAPE-Loop-Shifter-2-v1.0.0-Windows-CLAP.zip`](dist/ECHOSCAPE-Loop-Shifter-2-v1.0.0-Windows-CLAP.zip): Windows 64-bit CLAP
+- [`ECHOSCAPE-Loop-Shifter-2-v1.0.0-Windows-VST3.zip`](dist/ECHOSCAPE-Loop-Shifter-2-v1.0.0-Windows-VST3.zip): Windows 64-bit VST3
+
+Install: copy the plugin folder from the MPC zip into a `VST2 Plugins` folder at the top of your MPC drive (see INSTALL.txt in each zip).

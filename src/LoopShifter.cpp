@@ -26,6 +26,12 @@
 //   the track's length from the file and the tempo. Loaded files are saved with the project.
 //   All file work happens on a worker thread; the audio thread only swaps pointers.
 //
+// PAGES (2.2)
+//   The remix is drawn as coloured slices, 16 to a bar: colour = where in the loop the slice came from, shape = how loud
+//   it is, whether it runs backwards and how often it repeats, blank = a gap. drawView() (audio thread) works it out with the
+//   sequencer's own planStep(), screenLoop() (its own thread) tells the MPC what changed. Skin: skin/build_skins.py.
+//   Wild scales every remix amount, Keep leaves a track alone, New / Last Remixes step through the sets of variations.
+//
 // LOOPS
 //   Built-in loops are synthesized at load (120 BPM, 1 bar, A minor):
 //     Track 1 drums, Track 2 bass, Track 3 chords, Track 4 percussion / plucks - 4 slots each.
@@ -98,8 +104,39 @@ enum BrowseParam
     kBrFolder, kBrOpen, kBrFav,
     kBrFile, kBrPrev, kBrNext, kBrAudition,
     kBrTarget, kBrSlot, kBrLoad, kBrAutoBars,
+    kFirst22
+};
+
+// 2.2: the picture pages (appended after BROWSE). "Tap" = a button that acts once per tap.
+// "Shown" = a value the plugin sets so that a picture or a line of text on the screen follows it.
+constexpr int kCells   = kTracks * 16;     // the slice view: 4 tracks x the 16 steps of one bar
+constexpr int kRows    = 6;                // lines in the LOAD page's list
+constexpr int kColours = 49;               // 0 = gap, then 16 slice colours x (as is, up, down)
+constexpr int kShapes  = 81;               // 0 = nothing, then 5 loudnesses x hit/held x forwards/backwards x 1-4 repeats
+enum PageParam
+{
+    kWild = kFirst22,                      // scales every remix amount; 50% = the amounts as set
+    kKeep,                                 // x4: this track plays its loop untouched
+    kNewRemix = kKeep + kTracks,           // tap
+    kBackRemix,                            // tap
+    kPlayhead,                             // shown: 0 = stopped, 1-16
+    kBarText,                              // x4 shown text
+    kLoopText = kBarText + kTracks,        // x4 shown text
+    kColour = kLoopText + kTracks,         // x64 shown
+    kShape = kColour + kCells,             // x64 shown
+    kRowTap = kShape + kCells,             // x6 tap
+    kRowText = kRowTap + kRows,            // x6 shown text
+    kRowIcon = kRowText + kRows,           // x6 shown: a RowKind
+    kListUp = kRowIcon + kRows,            // tap
+    kListBack, kListMore,                  // tap: one screenful of the list
+    kPathText,                             // shown text
+    kSlotTap,                              // x16 tap: load the highlighted file into this slot
+    kSlotText = kSlotTap + kTracks * kSlots,
+    kStarTap = kSlotText + kTracks * kSlots,
+    kStarOn,                               // shown
     kNumParams
 };
+enum RowKind { rNothing = 0, rFolder, rFile, rChosen, rKinds };
 inline int tp(int track, int p) { return kNumGlobals + track * kPerTrack + p; }
 
 constexpr int    kBarsValues[] = { 1, 2, 4, 8 };
@@ -120,6 +157,21 @@ struct Loop
     std::vector<int16_t> data;
     double sampleRate = kSR;
     bool user = false;
+    static constexpr int kPeaks = 512;
+    uint8_t peaks[kPeaks] = {};      // loudness along the loop, for the slice view
+    void measure()
+    {
+        const size_t n = data.size();
+        int top = 1;
+        int raw[kPeaks] = {};
+        for (int k = 0; k < kPeaks && n > 0; ++k)
+        {
+            const size_t a = n * (size_t)k / kPeaks, b = n * (size_t)(k + 1) / kPeaks;
+            for (size_t i = a; i < b; ++i) raw[k] = std::max(raw[k], std::abs((int)data[i]));
+            top = std::max(top, raw[k]);
+        }
+        for (int k = 0; k < kPeaks; ++k) peaks[k] = (uint8_t)(raw[k] * 255 / top);
+    }
     int frames() const { return (int)data.size(); }
     inline float at(int i) const { return (float)data[(size_t)i] * (1.0f / 32768.0f); }
 };
@@ -141,6 +193,7 @@ struct LoopSynth
             out.data[i] = (int16_t)std::lrint(clamp(buf[i] * g, -1.0f, 1.0f) * 32767.0f);
         out.sampleRate = kSR;
         out.user = false;
+        out.measure();
     }
 
     static void addKick(std::vector<float>& b, int at, float amp)
@@ -345,7 +398,7 @@ public:
         info.name         = "Loop Shifter";
         info.vendor       = "ECHOSCAPE";
         info.uniqueId     = MPC_FOURCC(kUid[0], kUid[1], kUid[2], kUid[3]);   // must match plugin.json "uid"
-        info.version      = 2100;
+        info.version      = 2200;
         info.isInstrument = true;
         info.numInputs    = 0;
         info.numOutputs   = 2;
@@ -410,6 +463,32 @@ public:
         addParam(quiet(boolParam ("br_load",   "Load",     false)));
         addParam(quiet(boolParam ("br_autobars", "Auto Bars", true)));
 
+        // ---- 2.2 pages ----------------------------------------------------------------------
+        auto text = [&](const std::string& id, const std::string& name) { addParam(quiet(floatParam(id.c_str(), name.c_str(), 0.0f, 1.0f, 0.0f, "", 3))); };
+        auto flag = [&](const std::string& id, const std::string& name) { addParam(quiet(boolParam(id.c_str(), name.c_str(), false))); };
+        auto step = [&](const std::string& id, const std::string& name, int n) { addParam(quiet(intParam(id.c_str(), name.c_str(), 0, n - 1, 0))); };
+        auto nth = [](const char* s, int i) { return s + std::to_string(i + 1); };
+        addParam(floatParam("wild", "Wild", 0.0f, 100.0f, 50.0f, "%", 0));
+        for (int t = 0; t < kTracks; ++t) addParam(boolParam(("t" + std::to_string(t + 1) + "_keep").c_str(), ("T" + std::to_string(t + 1) + " Keep").c_str(), false));
+        flag("ui_new", "New Remixes");
+        flag("ui_back", "Last Remixes");
+        step("ui_step", "Playhead", 17);
+        for (int t = 0; t < kTracks; ++t) text(nth("ui_bar", t), nth("Bar Text ", t));
+        for (int t = 0; t < kTracks; ++t) text(nth("ui_loop", t), nth("Loop Text ", t));
+        for (int c = 0; c < kCells; ++c) step(nth("ui_col", c), nth("Slice Colour ", c), kColours);
+        for (int c = 0; c < kCells; ++c) step(nth("ui_shp", c), nth("Slice Shape ", c), kShapes);
+        for (int r = 0; r < kRows; ++r) flag(nth("ui_row", r), nth("Row ", r));
+        for (int r = 0; r < kRows; ++r) text(nth("ui_rowt", r), nth("Row Text ", r));
+        for (int r = 0; r < kRows; ++r) step(nth("ui_rowi", r), nth("Row Icon ", r), rKinds);
+        flag("ui_up", "Folder Up");
+        flag("ui_pgback", "List Back");
+        flag("ui_pgmore", "List More");
+        text("ui_path", "Path Text");
+        for (int k = 0; k < kTracks * kSlots; ++k) flag(nth("ui_put", k), nth("Load Slot ", k));
+        for (int k = 0; k < kTracks * kSlots; ++k) text(nth("ui_slot", k), nth("Slot Text ", k));
+        flag("ui_star", "Star Folder");
+        flag("ui_staron", "Folder Starred");
+
         if (numParams() != kNumParams) mpc::log("LoopShifter: parameter count mismatch");
 
         loadLoops();
@@ -422,6 +501,7 @@ public:
     ~LoopShifter() override
     {
         quit_.store(true);
+        if (screen_.joinable()) screen_.join();
         if (worker_.joinable()) worker_.join();
         audPtr_.store(nullptr);
         delete audOwned_;
@@ -444,6 +524,7 @@ public:
         // the browser's worker starts with the first prepare, once the host is connected
         // (instances the MPC only creates to read the plugin's details never start one)
         if (!worker_.joinable()) worker_ = std::thread([this] { workerMain(); });
+        if (!screen_.joinable()) screen_ = std::thread([this] { screenLoop(); });
     }
 
     void reset() override
@@ -485,9 +566,26 @@ public:
         const Loop* aud = audPtr_.load(std::memory_order_acquire);
         if (aud != audCur_) { audCur_ = aud; audPos_ = 0.0; audEnv_ = 0.0f; }
         processInner(ctx);
+        viewWait_ -= ctx.numFrames;
+        if (viewWait_ <= 0) { viewWait_ = 2048; drawView(); }
         blockCount_.fetch_add(1);
         inProcess_.store(false);
     }
+
+    // Buttons. The MPC sends one tap as two presses, 30-140 ms apart, so a press only counts when that button has been quiet
+    // for a moment. The work itself is done later, by the audio thread (remixes) or the browser's worker (files).
+    void parameterChanged(int index, float plain) override
+    {
+        const bool button = index == kNewRemix || index == kBackRemix || (index >= kRowTap && index < kRowText)
+                         || (index >= kListUp && index <= kListMore) || (index >= kSlotTap && index < kSlotText) || index == kStarTap;
+        if (!button) return;
+        const bool on = plain >= 0.5f;
+        const int b = index - kFirst22;
+        const int64_t now = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch()).count();
+        const bool quietBefore = now - lastTouch_[b].exchange(now) >= 250;
+        if (!wasOn_[b].exchange(on) && on && quietBefore) tapped_[b].store(true);
+    }
+    bool takeTap(int index) { return tapped_[index - kFirst22].exchange(false); }
 
     void processInner(mpc::ProcessContext& ctx)
     {
@@ -498,7 +596,9 @@ public:
 
         // Remix switch: any flip re-rolls every variation
         const bool remix = getBool(kRemix);
-        if (remix != lastRemix_) { lastRemix_ = remix; reseed(seedBase_ * 2654435761u + 12345u); }
+        if (remix != lastRemix_) { lastRemix_ = remix; newRemixes(); }
+        if (takeTap(kNewRemix)) { newRemixes(); if (variation_ == 0) pickVariation(1); }   // from Original there would be nothing to hear
+        if (takeTap(kBackRemix) && pastKept_ > 0) { --pastKept_; reseed(past_[--pastCount_ % kPast]); }
 
         // Variation parameter changed -> follow it (MIDI notes can also change it)
         const int vp = getInt(kVariation);
@@ -523,7 +623,7 @@ public:
                 const mpc::MidiEvent& m = ctx.midi[ev++];
                 if (m.isNoteOn())
                 {
-                    variation_ = m.note() % 12;
+                    pickVariation(m.note() % 12);
                     if (heldNotes_ == 0 && (midiHold || !hostPlaying)) { holdClock_ = 0.0; for (auto& t : tracks_) t.lastStep = -1; }
                     ++heldNotes_;
                 }
@@ -665,6 +765,24 @@ public:
     // Browser lists: the value text of Place / Folder / File is the entry the knob points at.
     bool formatValue(int index, float plain, std::string& out) override
     {
+        if (index >= kFirst22)
+        {
+            const bool bar = index >= kBarText && index < kBarText + kTracks, loop = index >= kLoopText && index < kLoopText + kTracks;
+            const bool row = index >= kRowText && index < kRowText + kRows, slot = index >= kSlotText && index < kSlotText + kTracks * kSlots;
+            if (bar)
+            {
+                const int v = viewBars_[index - kBarText].load();
+                out = "Bar " + std::to_string(v / 16 + 1) + " of " + std::to_string(std::max(1, v % 16));
+                return true;
+            }
+            if (!loop && !row && !slot && index != kPathText) return false;
+            std::lock_guard<std::mutex> lk(brMutex_);
+            if (loop) out = slotName(index - kLoopText, clampInt(getInt(tp(index - kLoopText, tLoop)), 0, kSlots - 1), 13);
+            else if (slot) out = slotName((index - kSlotText) / kSlots, (index - kSlotText) % kSlots, 11);
+            else if (row) out = rowNames_[index - kRowText];
+            else out = pathName_;
+            return true;
+        }
         if (index != kBrPlace && index != kBrFolder && index != kBrFile) return false;
         std::lock_guard<std::mutex> lk(brMutex_);
         const std::vector<std::string>& L = index == kBrPlace ? placeNames_ : (index == kBrFolder ? folderNames_ : fileNames_);
@@ -694,7 +812,7 @@ private:
     // ---- per-block controls (pow/tan once per block) -----------------------------------------
     void updateBlockControls(double bpm)
     {
-        if (havePendingSeed_) { havePendingSeed_ = false; reseed(pendingSeed_); }
+        if (havePendingSeed_) { havePendingSeed_ = false; pastKept_ = 0; reseed(pendingSeed_); }
         for (int t = 0; t < kTracks; ++t)
         {
             Track& k = tracks_[t];
@@ -758,6 +876,130 @@ private:
         }
     }
 
+    // What step s of a track plays: used by the sequencer, and by the picture of it, so the two always agree.
+    struct StepPlan { bool gap = false; int slice = 0; bool rev = false; float pitch = 0.0f, gain = 1.0f; int reps = 1; };
+    StepPlan planStep(int t, int s, int steps)
+    {
+        StepPlan p;
+        p.slice = s;
+        const float density = get(tp(t, tDensity)) * 0.01f;
+        if (variation_ == 0 || getBool(kKeep + t))
+        {
+            p.gap = density <= 0.0f;      // the untouched loop still honours Density = 0 as "silence", nothing else
+            return p;
+        }
+        ensureVariation(variation_);
+        const StepRand& r = tracks_[t].rnd[variation_][s];
+        const float wild = get(kWild) * 0.02f;
+        auto amount = [&](int which) { return std::fmin(1.0f, get(tp(t, which)) * 0.01f * wild); };
+        if (density <= 0.0f || r.gate >= 1.0f - (1.0f - density) * wild) { p.gap = true; return p; }
+        if (r.shuffle < amount(tShuffle)) p.slice = (int)(r.target * (float)steps) % steps;
+        p.rev = r.rev < amount(tReverse);
+        if (r.pitch < amount(tPitch))
+        {
+            static const float jumps[5] = { 12.0f, -12.0f, 7.0f, -5.0f, 24.0f };
+            p.pitch = jumps[(int)(r.pitchPick * 5.0f) % 5];
+        }
+        p.gain = 1.0f - amount(tDynamics) * 0.8f * r.vel;
+        if (r.rep < amount(tRepeat) * 0.6f) p.reps = 2 + (int)(r.repPick * 3.0f);   // 2..4
+        return p;
+    }
+
+    // The slice view (audio thread, about 20 times a second): the bar each track is on, as numbers the pictures follow.
+    void drawView()
+    {
+        bool playing = false;
+        for (int t = 0; t < kTracks; ++t)
+        {
+            const Track& k = tracks_[t];
+            const int bars = kBarsValues[clampInt(getInt(tp(t, tBars)), 0, 3)], steps = 16 * bars;
+            if (k.lastStep >= 0)
+            {
+                playing = true;
+                viewBar_[t] = (int)((k.lastStep / 16) % bars);
+                viewStep_.store(1 + (int)(k.lastStep % 16));
+            }
+            if (viewBar_[t] >= bars) viewBar_[t] = 0;
+            viewBars_[t].store(viewBar_[t] * 16 + bars);
+            const Loop& loop = *cur_[t][clampInt(getInt(tp(t, tLoop)), 0, kSlots - 1)];
+            for (int s = 0; s < 16; ++s)
+            {
+                const StepPlan p = planStep(t, viewBar_[t] * 16 + s, steps);
+                int colour = 0, shape = 0;
+                if (!p.gap && loop.frames() >= 64)
+                {
+                    colour = 1 + (p.slice % 16) * 3 + (p.pitch > 0.0f ? 1 : (p.pitch < 0.0f ? 2 : 0));
+                    const int n = Loop::kPeaks / steps, at = p.slice * n;
+                    int top = 0, early = 0, late = 0;
+                    for (int i = 0; i < n; ++i)
+                    {
+                        const int v = loop.peaks[at + i];
+                        top = std::max(top, v);
+                        (i < n / 2 ? early : late) += v;
+                    }
+                    const float loud = std::sqrt((float)top / 255.0f * p.gain);
+                    const int level = loud < 0.12f ? 0 : clampInt(1 + (int)(loud * 4.0f), 1, 4);
+                    const int held = late * 2 > early ? 1 : 0;
+                    shape = 1 + (((level * 2 + held) * 2 + (p.rev ? 1 : 0)) * 4 + p.reps - 1);
+                }
+                viewColour_[t * 16 + s].store((uint8_t)colour, std::memory_order_relaxed);
+                viewShape_[t * 16 + s].store((uint8_t)shape, std::memory_order_relaxed);
+            }
+        }
+        if (!playing) viewStep_.store(0);
+    }
+
+    // Tells the MPC's screen about values the plugin changed itself. Telling it can wait on the screen, so this has its own
+    // thread: never the audio thread, and never while holding a lock. Only what changed is sent; pictures that change often
+    // cost the MPC's screen thread time, so the slices are sent at most 7 times a second.
+    void screenLoop()
+    {
+        std::string shown[kNumParams - kFirst22];
+        int tick = 0;
+        while (!quit_.load())
+        {
+            std::this_thread::sleep_for(std::chrono::milliseconds(30));
+            if (blockCount_.load() == 0) continue;      // the MPC is still loading us
+            auto show = [this](int index, int value)
+            {
+                if (getInt(index) != value) setFromWorker(index, param(index).toNormalised((float)value));
+            };
+            show(kPlayhead, viewStep_.load());
+            if (pickedVariation_.exchange(false)) notifyHostParameterChanged(kVariation);
+            if (++tick % 5) continue;
+            for (int c = 0; c < kCells && !quit_.load(); ++c)
+            {
+                show(kColour + c, viewColour_[c].load(std::memory_order_relaxed));
+                show(kShape + c, viewShape_[c].load(std::memory_order_relaxed));
+            }
+            // a line of text: its value steps along each time the words change, so the MPC sees a new value and reads them again
+            auto say = [&](int index)
+            {
+                std::string now;
+                formatValue(index, 0.0f, now);
+                std::string& was = shown[index - kFirst22];
+                if (now == was) return;
+                was = now;
+                const float v = getNormalised(index) + 0.0625f;
+                setFromWorker(index, v > 0.95f ? 0.0625f : v);
+            };
+            for (int t = 0; t < kTracks; ++t) { say(kBarText + t); say(kLoopText + t); }
+            for (int r = 0; r < kRows; ++r) say(kRowText + r);
+            for (int k = 0; k < kTracks * kSlots; ++k) say(kSlotText + k);
+            say(kPathText);
+        }
+    }
+
+    // The name on a slot's tile: the file loaded into it, or the built-in loop. Call with brMutex_ held.
+    std::string slotName(int t, int k, size_t most) const
+    {
+        static const char* const own[kTracks] = { "Drums ", "Bass ", "Chords ", "Perc " };
+        const std::string& p = slotPath_[t][k];
+        if (p.empty()) return base_[t][k].user ? "My loop " + std::to_string(k + 1) : own[t] + std::to_string(k + 1);
+        const size_t cut = p.find_last_of("/\\");
+        return shortName(cut == std::string::npos ? p : p.substr(cut + 1), true, most);
+    }
+
     void triggerStep(int t, int s, int steps)
     {
         Track& k = tracks_[t];
@@ -765,42 +1007,16 @@ private:
         const Loop& loop = *cur_[t][clampInt(getInt(tp(t, tLoop)), 0, kSlots - 1)];
         if (loop.frames() < 64) return;
 
-        int slice = s; bool rev = false; float pitch = 0.0f; float gain = 1.0f; int reps = 1;
-        if (variation_ != 0)
-        {
-            ensureVariation(variation_);
-            const StepRand& r = k.rnd[variation_][s];
-            const float shuffle = get(tp(t, tShuffle)) * 0.01f;
-            const float reverse = get(tp(t, tReverse)) * 0.01f;
-            const float density = get(tp(t, tDensity)) * 0.01f;
-            const float pitchA  = get(tp(t, tPitch)) * 0.01f;
-            const float dyn     = get(tp(t, tDynamics)) * 0.01f;
-            const float repeat  = get(tp(t, tRepeat)) * 0.01f;
+        const StepPlan p = planStep(t, s, steps);
+        if (p.gap) { for (auto& v : k.voice) if (v.active) cut(v); return; }
 
-            if (r.gate >= density) { for (auto& v : k.voice) if (v.active) cut(v); return; }   // a gap
-            if (r.shuffle < shuffle) slice = (int)(r.target * (float)steps) % steps;
-            rev = r.rev < reverse;
-            if (r.pitch < pitchA)
-            {
-                static const float jumps[5] = { 12.0f, -12.0f, 7.0f, -5.0f, 24.0f };
-                pitch = jumps[(int)(r.pitchPick * 5.0f) % 5];
-            }
-            gain = 1.0f - dyn * 0.8f * r.vel;
-            if (r.rep < repeat * 0.6f) reps = 2 + (int)(r.repPick * 3.0f);   // 2..4
-        }
-        else
+        startSlice(t, p.slice, steps, p.rev, p.pitch, p.gain);
+        if (p.reps > 1)
         {
-            // Orig still honours Density = 0 as "silence", nothing else
-            if (get(tp(t, tDensity)) <= 0.0f) { for (auto& v : k.voice) if (v.active) cut(v); return; }
-        }
-
-        startSlice(t, slice, steps, rev, pitch, gain);
-        if (reps > 1)
-        {
-            k.ratchetLeft = reps - 1;
-            k.ratchetEvery = 0.25 / reps;
+            k.ratchetLeft = p.reps - 1;
+            k.ratchetEvery = 0.25 / p.reps;
             k.ratchetNext = (double)k.lastStep * 0.25 + k.ratchetEvery;   // beats, same clock as clockTrack()
-            k.ratchetSlice = slice; k.ratchetRev = rev; k.ratchetPitch = pitch; k.ratchetGain = gain * 0.85f;
+            k.ratchetSlice = p.slice; k.ratchetRev = p.rev; k.ratchetPitch = p.pitch; k.ratchetGain = p.gain * 0.85f;
         }
     }
 
@@ -882,6 +1098,20 @@ private:
         seedBase_ = base;
         for (int v = 0; v < kVariations; ++v) dirty_[v] = true;
     }
+    void newRemixes()
+    {
+        past_[pastCount_++ % kPast] = seedBase_;
+        pastKept_ = std::min(pastKept_ + 1, kPast);
+        reseed(seedBase_ * 2654435761u + 12345u);
+    }
+    // Chosen by the plugin or by a pad: the lit tile follows.
+    void pickVariation(int v)
+    {
+        if (v == variation_ && v == lastVariationParam_) return;
+        variation_ = lastVariationParam_ = v;
+        setNormalised(kVariation, param(kVariation).toNormalised((float)v));
+        pickedVariation_.store(true);
+    }
     void ensureVariation(int v)
     {
         if (!dirty_[v]) return;
@@ -931,6 +1161,7 @@ private:
                     }
                     L.sampleRate = w.sampleRate;
                     L.user = true;
+                    L.measure();
                     mpc::log(("LoopShifter: loaded " + rel).c_str());
                 }
                 else
@@ -988,7 +1219,7 @@ private:
     }
     static float normFor(int i, int n) { return n <= 0 ? 0.0f : ((float)i + 0.5f) / (float)n; }
 
-    static std::string shortName(const std::string& file, bool stripExt)
+    static std::string shortName(const std::string& file, bool stripExt, size_t most = 22)
     {
         std::string n = file;
         if (stripExt && n.size() > 4)
@@ -997,7 +1228,13 @@ private:
             for (char& c : e) c = (char)std::tolower((unsigned char)c);
             if (e == ".wav") n.resize(n.size() - 4);
         }
-        if (n.size() > 22) n = n.substr(0, 21) + "~";
+        if (n.size() > most)
+        {
+            n.resize(most - 1);
+            while (!n.empty() && ((unsigned char)n.back() & 0xC0) == 0x80) n.pop_back();   // never half of an accented letter
+            if (!n.empty() && ((unsigned char)n.back() & 0x80)) n.pop_back();
+            n += "~";
+        }
         return n;
     }
 
@@ -1021,6 +1258,7 @@ private:
         }
         L->sampleRate = w.sampleRate > 0 ? w.sampleRate : kSR;
         L->user = true;
+        L->measure();
         return L;
     }
 
@@ -1097,6 +1335,10 @@ private:
         fs::path root;                                     // the place's top folder (Folder can't go above it)
         std::vector<BrowserEntry> folders, files;          // folders[0] may be the "up" entry
         bool hasUp = false;
+        // the LOAD page's list: the places, or the folders then the files of the current view
+        bool atPlaces = true;
+        bool pageUsed = false;                             // a line was tapped: Audition then needs a chosen file
+        int first = 0, chosen = -1;                        // the top line, and the chosen file (-1 = none yet)
 
         auto publish = [&]()
         {
@@ -1138,6 +1380,7 @@ private:
             publish();
             setFromWorker(kBrFolder, normFor(0, (int)folders.size()));
             setFromWorker(kBrFile, normFor(0, (int)files.size()));
+            first = 0; atPlaces = false; chosen = -1;
         };
         auto goPlace = [&](int i)
         {
@@ -1161,8 +1404,69 @@ private:
         };
         auto savePlaces = [&]() { bm.savePlaces(placesFile); };
 
+        auto loadInto = [&](int t, int k, const std::string& path) -> bool
+        {
+            Loop* L = readLoop(path, kMaxLoopSecs);
+            if (!L) { mpc::log("LoopShifter: could not load %s", path.c_str()); return false; }
+            const double secs = (double)L->frames() / L->sampleRate;
+            swapLoop(slotPtr_[t][k], owned_[t][k], L, &base_[t][k]);
+            { std::lock_guard<std::mutex> lk(brMutex_); slotPath_[t][k] = path; }
+            // play what was just loaded: point the track at the slot, and size Bars to the file
+            setFromWorker(tp(t, tLoop), param(tp(t, tLoop)).toNormalised((float)k));
+            if (getBool(kBrAutoBars))
+            {
+                const double bars = secs * (double)bpmOut_.load() / 240.0;
+                if (bars > 0.35 && bars < 12.0)
+                {
+                    int best = 0; double bestD = 1e9;
+                    for (int b = 0; b < 4; ++b) { const double d = std::fabs(std::log2(bars / kBarsValues[b])); if (d < bestD) { bestD = d; best = b; } }
+                    setFromWorker(tp(t, tBars), param(tp(t, tBars)).toNormalised((float)best));
+                }
+            }
+            mpc::log("LoopShifter: loaded %s into T%d slot %d", path.c_str(), t + 1, k + 1);
+            return true;
+        };
+
+        // ---- the LOAD page ---------------------------------------------------------------------
+        const int kBuiltIn = -2;                            // chosen: "put the built-in loop back"
+        auto openCount = [&]() { return (int)folders.size() - (hasUp ? 1 : 0); };     // the "up" entry has its own button
+        auto listCount = [&]() { return atPlaces ? (int)places.size() + 1 : openCount() + (int)files.size(); };
+        std::string note;                                  // said in place of the path until something else is tapped
+        auto showList = [&]()
+        {
+            const int n = listCount();
+            first = std::max(0, std::min(first, n - 1));
+            std::string names[kRows], path;
+            int kinds[kRows] = {};
+            bool starred = false;
+            for (int r = 0; r < kRows; ++r)
+            {
+                const int i = first + r;
+                if (i >= n) continue;
+                if (atPlaces && i == n - 1) { names[r] = "Built-in loop"; kinds[r] = chosen == kBuiltIn ? rChosen : rFile; }
+                else if (atPlaces) { names[r] = shortName(places[(size_t)i].label, false, 28); kinds[r] = rFolder; }
+                else if (i < openCount()) { names[r] = shortName(folders[(size_t)(i + (hasUp ? 1 : 0))].name, false, 28); kinds[r] = rFolder; }
+                else { const int f = i - openCount(); names[r] = shortName(files[(size_t)f].name, true, 28); kinds[r] = f == chosen ? rChosen : rFile; }
+            }
+            if (atPlaces) path = "Where are your loops?";
+            else if (mode != 2) path = mode == 0 ? "Favourites" : "Recent";
+            else path = bm.currentDir().filename().u8string();
+            if (mode == 2 && !atPlaces) for (auto& f : bm.favourites()) starred = starred || f == bm.currentDir();
+            if (!atPlaces && n == 0) names[0] = mode == 0 ? "No starred folders yet" : (mode == 1 ? "Nothing loaded yet" : "No WAV files here");
+            {
+                std::lock_guard<std::mutex> lk(brMutex_);
+                for (int r = 0; r < kRows; ++r) rowNames_[r] = names[r];
+                pathName_ = note.empty() ? shortName(path, false, 28) : note;
+            }
+            for (int r = 0; r < kRows; ++r)
+                if (getInt(kRowIcon + r) != kinds[r]) setFromWorker(kRowIcon + r, param(kRowIcon + r).toNormalised((float)kinds[r]));
+            if (getBool(kStarOn) != starred) setFromWorker(kStarOn, starred ? 1.0f : 0.0f);
+        };
+
         publish();
         goPlace(pick(getNormalised(kBrPlace), (int)places.size()));
+        atPlaces = true;
+        int lastFile = pick(getNormalised(kBrFile), (int)files.size());
 
         // ---- edge detection ------------------------------------------------------------------
         bool lastOpen = getBool(kBrOpen), lastFav = getBool(kBrFav), lastPrev = getBool(kBrPrev),
@@ -1221,7 +1525,7 @@ private:
             // audition follows the highlighted file
             {
                 std::string want;
-                if (getBool(kBrAudition)) { const int i = pick(getNormalised(kBrFile), (int)files.size()); if (i >= 0) want = files[(size_t)i].path.u8string(); }
+                if (getBool(kBrAudition) && (!pageUsed || (chosen >= 0 && !atPlaces))) { const int i = pick(getNormalised(kBrFile), (int)files.size()); if (i >= 0) want = files[(size_t)i].path.u8string(); }
                 if (want != auditioned)
                 {
                     auditioned = want;
@@ -1238,31 +1542,71 @@ private:
                 {
                     const std::string path = files[(size_t)i].path.u8string();
                     const int t = clampInt(getInt(kBrTarget), 0, kTracks - 1), k = clampInt(getInt(kBrSlot), 0, kSlots - 1);
-                    if (Loop* L = readLoop(path, kMaxLoopSecs))
+                    if (loadInto(t, k, path))
                     {
-                        const double secs = (double)L->frames() / L->sampleRate;
-                        swapLoop(slotPtr_[t][k], owned_[t][k], L, &base_[t][k]);
-                        { std::lock_guard<std::mutex> lk(brMutex_); slotPath_[t][k] = path; }
                         bm.pushRecent(files[(size_t)i].path);
                         savePlaces();
-                        if (mode == 1) { const int keep = 0; list(); setFromWorker(kBrFile, normFor(keep, (int)files.size())); }
-                        // play what was just loaded: point the track at the slot, and size Bars to the file
-                        setFromWorker(tp(t, tLoop), param(tp(t, tLoop)).toNormalised((float)k));
-                        if (getBool(kBrAutoBars))
-                        {
-                            const double bars = secs * (double)bpmOut_.load() / 240.0;
-                            if (bars > 0.35 && bars < 12.0)
-                            {
-                                int best = 0; double bestD = 1e9;
-                                for (int b = 0; b < 4; ++b) { const double d = std::fabs(std::log2(bars / kBarsValues[b])); if (d < bestD) { bestD = d; best = b; } }
-                                setFromWorker(tp(t, tBars), param(tp(t, tBars)).toNormalised((float)best));
-                            }
-                        }
-                        mpc::log("LoopShifter: loaded %s into T%d slot %d", path.c_str(), t + 1, k + 1);
+                        if (mode == 1) list();
                     }
-                    else mpc::log("LoopShifter: could not load %s", path.c_str());
                 }
             }
+
+            // ---- the LOAD page's buttons ----
+            for (int r = 0; r < kRows; ++r)
+            {
+                if (!takeTap(kRowTap + r)) continue;
+                const int i = first + r;
+                if (i >= listCount()) continue;
+                note.clear();
+                pageUsed = true;
+                if (atPlaces && i == (int)places.size()) chosen = kBuiltIn;
+                else if (atPlaces) { setFromWorker(kBrPlace, normFor(i, (int)places.size())); goPlace(i); lastFile = pick(getNormalised(kBrFile), (int)files.size()); }
+                else if (i < openCount()) { const fs::path to = folders[(size_t)(i + (hasUp ? 1 : 0))].path; openFolder(to); lastFile = pick(getNormalised(kBrFile), (int)files.size()); }
+                else { chosen = i - openCount(); setFromWorker(kBrFile, normFor(chosen, (int)files.size())); lastFile = chosen; }
+            }
+            if (takeTap(kListUp))
+            {
+                note.clear();
+                if (!atPlaces && hasUp) { const fs::path to = folders[0].path; openFolder(to); lastFile = pick(getNormalised(kBrFile), (int)files.size()); }
+                else { atPlaces = true; first = 0; chosen = -1; }
+            }
+            if (takeTap(kListBack)) first = std::max(0, first - kRows);
+            if (takeTap(kListMore) && first + kRows < listCount()) first += kRows;
+            if (takeTap(kStarTap) && mode == 2 && !atPlaces && !bm.currentDir().empty()) { bm.toggleFavourite(bm.currentDir()); savePlaces(); }
+            // the File knob moves the highlight, and the list follows it
+            {
+                const int f = pick(getNormalised(kBrFile), (int)files.size());
+                if (f != lastFile && !atPlaces && f >= 0)
+                {
+                    lastFile = chosen = f;
+                    note.clear();
+                    const int line = openCount() + f;
+                    if (line < first || line >= first + kRows) first = line / kRows * kRows;
+                }
+            }
+            for (int q = 0; q < kTracks * kSlots; ++q)
+            {
+                if (!takeTap(kSlotTap + q)) continue;
+                const int t = q / kSlots, k = q % kSlots;
+                const std::string where = "Loop " + std::to_string(t + 1) + ", slot " + std::to_string(k + 1);
+                if (chosen == kBuiltIn)
+                {
+                    swapLoop(slotPtr_[t][k], owned_[t][k], nullptr, &base_[t][k]);
+                    { std::lock_guard<std::mutex> lk(brMutex_); slotPath_[t][k].clear(); }
+                    setFromWorker(tp(t, tLoop), param(tp(t, tLoop)).toNormalised((float)k));
+                    if (getBool(kBrAutoBars) && !base_[t][k].user) setFromWorker(tp(t, tBars), 0.0f);      // they are one bar long
+                    note = "Built-in: " + where;
+                }
+                else if (chosen >= 0 && chosen < (int)files.size())
+                {
+                    const fs::path file = files[(size_t)chosen].path;
+                    const bool ok = loadInto(t, k, file.u8string());
+                    note = ok ? "Loaded: " + where : "That file won't load";
+                    if (ok) { bm.pushRecent(file); savePlaces(); }
+                }
+                else note = "Pick a loop first";
+            }
+            showList();
 
             // project / preset restore: load the saved files, or go back to the built-in loops
             if (restore_.exchange(false))
@@ -1302,7 +1646,20 @@ private:
     bool scanned_ = false;
     std::string slotPath_[kTracks][kSlots];
     std::atomic<bool> restore_ { false }, quit_ { false };
-    std::thread worker_;
+    std::thread worker_, screen_;
+
+    // ---- 2.2 pages
+    std::string rowNames_[kRows], pathName_;              // guarded by brMutex_
+    std::atomic<int64_t> lastTouch_[kNumParams - kFirst22] = {};
+    std::atomic<bool> wasOn_[kNumParams - kFirst22] = {}, tapped_[kNumParams - kFirst22] = {};
+    std::atomic<uint8_t> viewColour_[kCells] = {}, viewShape_[kCells] = {};
+    std::atomic<int> viewStep_ { 0 }, viewBars_[kTracks] = {};   // viewBars_: bar * 16 + bars
+    std::atomic<bool> pickedVariation_ { false };
+    int viewBar_[kTracks] = {}, viewWait_ = 0;            // audio thread
+    static constexpr int kPast = 32;
+    uint32_t past_[kPast] = {};                           // earlier remix seeds, for LAST REMIXES (audio thread)
+    uint32_t pastCount_ = 0;
+    int pastKept_ = 0;
     Track tracks_[kTracks];
 
     std::vector<float> delayL_, delayR_;

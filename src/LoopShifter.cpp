@@ -772,7 +772,7 @@ public:
             if (bar)
             {
                 const int v = viewBars_[index - kBarText].load();
-                out = "Bar " + std::to_string(v / 16 + 1) + " of " + std::to_string(v % 16);
+                out = "Bar " + std::to_string(v / 16 + 1) + " of " + std::to_string(std::max(1, v % 16));
                 return true;
             }
             if (!loop && !row && !slot && index != kPathText) return false;

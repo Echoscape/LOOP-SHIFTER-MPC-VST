@@ -66,6 +66,7 @@ int main(int argc, char** argv)
     AEffect* e = VSTPluginMain(host);
     auto& d = *static_cast<LoopShifter*>(static_cast<mpc::Plugin*>(e->object));
     start(e);
+    check(text(e, kBarText) == "Bar 1 of 1", "a loop that hasn't played yet says bar 1 of 1");
     wait(200); check(reports[kPlayhead] + reports[kColour] == 0, "the slices report nothing before the first audio block");
     play(e, 0.2, nullptr, false); wait(400);
 

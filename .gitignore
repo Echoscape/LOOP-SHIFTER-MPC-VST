@@ -2,3 +2,4 @@ build/
 __pycache__/
 drives/
 .DS_Store
+skin/images/

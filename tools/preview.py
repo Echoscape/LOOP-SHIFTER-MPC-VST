@@ -4,7 +4,7 @@ import json, os, sys
 from PIL import Image, ImageDraw, ImageFont
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-SKIN = os.path.join(ROOT, "skins")
+SKIN = os.environ.get("SKIN", os.path.join(ROOT, "skins"))
 page = json.load(open(os.path.join(SKIN, "TUI.json")))["pageData"]
 defs = {d["key"]: d["value"] for d in page["componentDefinitions"]["localComponentDefinitions"]}
 params = json.load(open(os.environ.get("PARAMS", os.path.join(ROOT, "build", "params.json"))))["params"]
@@ -30,6 +30,9 @@ def param(h, remap):
 
 def shown(b):
     for h in b.get("additionalInvalidatingHandles", []):
+        if h.startswith("NonZero/"):
+            if param(h[8:], {})[1]["default"] == 0: return False
+            continue
         _, i, n, h = h.split("/")
         if round(param(h, {})[1]["default"] * (int(n) - 1)) != int(i): return False
     return b["whenVisible"] == "Always"
@@ -63,6 +66,7 @@ def draw(im, e, ox, oy, remap):
         k = round(p["default"] * (d["numFrames"] - 1)); fh = s.height // d["numFrames"]
         im.alpha_composite(s.crop((0, k * fh, s.width, (k + 1) * fh)), (x, y))
     elif t == "Image": im.alpha_composite(pic(d["image"]), (x, y))
+    elif t == "Button" and m.get("Data") == "CurrentSubTab": im.alpha_composite(pic(d["offImage"]), (x, y))
     elif t == "Button":
         p = param(d["handleName"], remap)[1]
         im.alpha_composite(pic(d["onImage" if round(p["default"] * (max(2, d["numButtonsInGroup"]) - 1)) == d["buttonId"] else "offImage"]), (x, y))

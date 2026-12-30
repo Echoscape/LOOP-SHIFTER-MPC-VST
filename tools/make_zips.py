@@ -29,10 +29,15 @@ Play
           a remix mixes them up. Tap 1 to 11 (or pads C# to B) for a remix, ORIGINAL (pad C) for the loops as they are.
           NEW REMIXES makes 11 more, GO BACK returns to the last ones. WILD sets how far they go.
           KEEP leaves one loop as it was while the others are remixed.
+  PADS    (the PADS button on REMIX, or press REMIX again) Turn on MPCe PADS here and MPE for the track. Then hold a pad:
+          its note picks the remix, its corner shuffles, repeats, reverses or thins it out until you let go.
+          HIT keeps the corner you strike, SLIDE blends as your finger moves. Double-tap a corner to give it another twist.
+  CABLES  (press REMIX a third time) Six cables from a source (LFOs, bar, drum beat, pads, mod wheel) to a target.
+          Double-tap the squares to choose, drag the cable for how much. Everything starts unplugged.
   LOOP n  How one loop is remixed, how it sounds, which of its four loops plays and how long that is.
   LOAD    Tap through your drives to a WAV, then tap the slot it should go in.
   MIX     Levels, swing, echo and reverb.
-  Projects made with 2.1 open as they were.
+  Projects made with 2.1 and 2.2 open as they were.
 
 ECHOSCAPE - https://www.thumpermusic.us
 """

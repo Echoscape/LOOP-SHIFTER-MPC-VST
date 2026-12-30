@@ -1,4 +1,4 @@
-# Loop Shifter 2.2 — ECHOSCAPE
+# Loop Shifter 2.3 — ECHOSCAPE
 
 ![Loop Shifter](art/browser-tile-270x110.png)
 
@@ -6,14 +6,14 @@ A **4-track loop remixer and sequencer** that runs natively on MPC standalone ha
 
 Each track slices its loop into 16th notes and re-sequences the slices, locked to the MPC's tempo. Amount knobs set how far the remix goes. **12 variations** sit on your pads as remix keys, with C as the untouched loop. Per-track effects and a shared delay and reverb finish it off.
 
-It ships with 16 built-in loops (drums, bass, chords, percussion; 120 BPM, A minor), so it plays straight away. Load any WAV from the MPC's drives into any slot without leaving the plugin. **Version 2.2 is a new interface**: you see all four loops as coloured slices, and what the remix did to them.
+It ships with 16 built-in loops (drums, bass, chords, percussion; 120 BPM, A minor), so it plays straight away. Load any WAV from the MPC's drives into any slot without leaving the plugin. You see all four loops as coloured slices, and what the remix did to them. **Version 2.3 adds MPCe pad corners and a mod matrix.**
 
 ## Download
 
 | Zip | For |
 |---|---|
-| [Loop_Shifter_2.2.0_MPC_Gen1_32bit.zip](releases/Loop_Shifter_2.2.0_MPC_Gen1_32bit.zip) | MPC X / X SE, Live, Live II, One, One+, Key 61, Key 37, Force (32-bit) |
-| [Loop_Shifter_2.2.0_MPC_Gen2_64bit.zip](releases/Loop_Shifter_2.2.0_MPC_Gen2_64bit.zip) | MPC Live III, MPC XL (64-bit) |
+| [Loop_Shifter_2.3.0_MPC_Gen1_32bit.zip](releases/Loop_Shifter_2.3.0_MPC_Gen1_32bit.zip) | MPC X / X SE, Live, Live II, One, One+, Key 61, Key 37, Force (32-bit) |
+| [Loop_Shifter_2.3.0_MPC_Gen2_64bit.zip](releases/Loop_Shifter_2.3.0_MPC_Gen2_64bit.zip) | MPC Live III, MPC XL (64-bit) |
 | [Loop_Shifter_2.1.0_Windows_VST3.zip](releases/Loop_Shifter_2.1.0_Windows_VST3.zip) | 64-bit Windows 10/11 VST3 hosts |
 | [Loop_Shifter_2.1.0_CLAP_Windows_Linux.zip](releases/Loop_Shifter_2.1.0_CLAP_Windows_Linux.zip) | 64-bit CLAP hosts on Windows and Linux |
 
@@ -27,6 +27,7 @@ The Windows and Linux downloads are still 2.1.
 | | |
 |---|---|
 | ![REMIX](art/screen-remix.png) | ![LOOP 1](art/screen-loop.png) |
+| ![PADS](art/screen-pads.png) | ![CABLES](art/screen-cables.png) |
 | ![LOAD](art/screen-load.png) | ![MIX](art/screen-mix.png) |
 
 These are drawn from the skin files by `tools/preview.py`, not photographed on an MPC.
@@ -69,6 +70,33 @@ Every loop is a row of 16 slices, one bar at a time.
 | New Remixes / Go Back | A new set of 11, or the set before (up to 32 back, while the plugin stays loaded). The set is saved with the project. |
 | Keep | This loop plays as it was, whichever remix is on |
 | Mute | Silences the loop |
+
+**PADS** (the PADS button on REMIX, or press the REMIX key again): what the four corners of an MPCe pad do. Off until you switch it on.
+
+1. Turn on **MPCe PADS** here, and MPE for the track in the MPC's own settings. Without both the MPC sends no pad position.
+2. Hold a pad. Its note picks the remix, as always. The corner you strike twists it until you let go, and the slices on the page show how.
+3. **HIT** keeps the corner you strike. **SLIDE** follows your finger: further into a corner is more of it, the middle is none.
+
+| Twist | Does, while the pad is held |
+|---|---|
+| Shuffle | Nearly every step plays another slice |
+| Repeat | Most steps repeat two to four times |
+| Reverse | Every slice runs backwards |
+| Thin Out | About two thirds of the steps drop out, never the bar's first |
+| Octave Up / Octave Down | Every slice an octave higher or lower |
+| Freeze | Each loop repeats the slice it was on |
+| Original | The loops untouched |
+| Nothing | Just the remix |
+
+The first four are the corners as they come; double-tap a corner to change it. A loop on Keep is never twisted.
+
+**CABLES** (press the REMIX key a third time): the mod matrix. Six cables, each from a source to a target; drag a cable for how much, up (pink) or down (cyan).
+
+- **Sources:** LFO 1 and 2, Bar (rises over each bar), Loop 1 Beat (follows the drums, also when loop 1 is muted), Step Random, Pad Press, Pad Left-Right, Pad Up-Down, Mod Wheel.
+- **Targets:** Volume, each loop's volume, Tune, Filter, Crush, Echo, Reverb, Wild, Shuffle, Reverse, Density, Repeat.
+- For pumping: Loop 1 Beat to Loop 2, dragged down.
+
+With the pads off and nothing plugged in, 2.3 sounds exactly like 2.2.
 
 **LOOP 1 to 4**: one loop each.
 

@@ -32,6 +32,12 @@
 //   sequencer's own planStep(), screenLoop() (its own thread) tells the MPC what changed. Skin: skin/build_skins.py.
 //   Wild scales every remix amount, Keep leaves a track alone, New / Last Remixes step through the sets of variations.
 //
+// PADS AND CABLES (2.3)
+//   MPCe Pads: while a pad is held, the corner it was struck in (Hit) or the finger's place on it (Slide) twists the remix:
+//   shuffled, backwards, repeating, thinned out and so on. planStep() adds it, so the slice picture shows it too.
+//   Six cables form a mod matrix: a source, a target and an amount each. Both are off until switched on, and then
+//   nothing about the sound differs from 2.2 (tests/pads_test.cpp compares them sample by sample).
+//
 // LOOPS
 //   Built-in loops are synthesized at load (120 BPM, 1 bar, A minor):
 //     Track 1 drums, Track 2 bass, Track 3 chords, Track 4 percussion / plucks - 4 slots each.
@@ -46,9 +52,11 @@
 
 #include "mpc_plugin.h"
 #include "dsp/math.h"
+#include "dsp/mpe.h"
 #include "dsp/wav.h"
 
 #include "BrowserModel.h"
+#include "mpce_pads.h"
 
 #include <atomic>
 #include <chrono>
@@ -134,8 +142,47 @@ enum PageParam
     kSlotText = kSlotTap + kTracks * kSlots,
     kStarTap = kSlotText + kTracks * kSlots,
     kStarOn,                               // shown
-    kNumParams
+    kFirst23
 };
+
+// 2.3: pad corners and the mod matrix (appended after the pages; the SDK's own MPE parameters come last of all)
+constexpr int kCables = 6, kModFrames = 32;
+enum PadParam
+{
+    kPads = kFirst23,                      // the one switch
+    kPadStyle,                             // 0 = Hit, 1 = Slide
+    kCorner,                               // x4: a Twist; top left, top right, low left, low right
+    kPadShow = kCorner + 4,                // shown: 0 = off, 1 = ready, 2-5 = the corner held
+    kPadX, kPadY, kPadPress,               // shown
+    kLfo,                                  // x2: shape, rate
+    kCable = kLfo + 4,                     // x6: from, to, amount
+    kNumParams = kCable + 3 * kCables
+};
+enum Twist { xNothing = 0, xShuffle, xReverse, xRepeat, xThin, xOctUp, xOctDown, xFreeze, xOriginal, kTwists };
+const std::vector<std::string> kTwistNames { "Nothing", "Shuffle", "Reverse", "Repeat", "Thin Out", "Octave Up", "Octave Down", "Freeze", "Original" };
+enum Source { sOff = 0, sLfo1, sLfo2, sBar, sBeat, sRandom, sPress, sPadX, sPadY, sWheel, kSources };
+const std::vector<std::string> kSourceNames { "Off", "LFO 1", "LFO 2", "Bar", "Loop 1 Beat", "Step Random", "Pad Press", "Pad Left-Right", "Pad Up-Down", "Mod Wheel" };
+enum Target { dOff = 0, dVolume, dLoop1, dLoop2, dLoop3, dLoop4, dTune, dFilter, dCrush, dEcho, dReverb, dWild, dShuffle, dReverse, dDensity, dRepeat, kTargets };
+const std::vector<std::string> kTargetNames { "Off", "Volume", "Loop 1", "Loop 2", "Loop 3", "Loop 4", "Tune", "Filter", "Crush", "Echo", "Reverb", "Wild", "Shuffle", "Reverse", "Density", "Repeat" };
+const std::vector<std::string> kLfoShapes { "Sine", "Triangle", "Ramp Up", "Ramp Down", "Square", "Random", "Drift" };
+const std::vector<std::string> kLfoRates { "1/16", "1/8", "1/4", "1/2", "1 Bar", "2 Bars", "4 Bars", "8 Bars" };
+constexpr double kLfoBeats[] = { 0.25, 0.5, 1, 2, 4, 8, 16, 32 };
+inline float hash01(int64_t n, uint32_t salt) { uint32_t h = (uint32_t)(n * 2654435761LL) ^ salt; h ^= h >> 15; h *= 2246822519u; h ^= h >> 13; h *= 3266489917u; h ^= h >> 16; return (float)(h >> 8) / 16777215.0f; }
+// An LFO is worked out from the song position alone, so a loop sounds the same every time round. -1..1
+inline float lfo(int shape, double beats, double ppq, uint32_t salt)
+{
+    const double at = ppq / beats; const int64_t n = (int64_t)std::floor(at); const float x = (float)(at - (double)n);
+    switch (shape)
+    {
+        case 0: return std::sin(x * 6.2831853f);
+        case 1: return x < 0.25f ? 4 * x : x < 0.75f ? 2 - 4 * x : 4 * x - 4;
+        case 2: return 2 * x - 1;
+        case 3: return 1 - 2 * x;
+        case 4: return x < 0.5f ? 1.0f : -1.0f;
+        case 5: return hash01(n, salt) * 2 - 1;
+        default: { const float a = hash01(n, salt), b = hash01(n + 1, salt), e = x * x * (3 - 2 * x); return (a + (b - a) * e) * 2 - 1; }
+    }
+}
 enum RowKind { rNothing = 0, rFolder, rFile, rChosen, rKinds };
 inline int tp(int track, int p) { return kNumGlobals + track * kPerTrack + p; }
 
@@ -398,7 +445,7 @@ public:
         info.name         = "Loop Shifter";
         info.vendor       = "ECHOSCAPE";
         info.uniqueId     = MPC_FOURCC(kUid[0], kUid[1], kUid[2], kUid[3]);   // must match plugin.json "uid"
-        info.version      = 2200;
+        info.version      = 2300;
         info.isInstrument = true;
         info.numInputs    = 0;
         info.numOutputs   = 2;
@@ -489,7 +536,33 @@ public:
         flag("ui_star", "Star Folder");
         flag("ui_staron", "Folder Starred");
 
+        // ---- 2.3 pads and cables ------------------------------------------------------------
+        addParam(boolParam  ("pads_on",   "MPCe Pads", false));
+        addParam(choiceParam("pad_style", "Pad Style", { "Hit", "Slide" }, 0));
+        static const char* const cornerId[4] = { "pad_tl", "pad_tr", "pad_ll", "pad_lr" };
+        static const char* const cornerName[4] = { "Top Left", "Top Right", "Low Left", "Low Right" };
+        static const int cornerJob[4] = { xShuffle, xRepeat, xReverse, xThin };
+        for (int c = 0; c < 4; ++c) addParam(choiceParam(cornerId[c], cornerName[c], kTwistNames, cornerJob[c]));
+        step("pad_corner", "Pad Corner", 6);
+        addParam(quiet(intParam("pad_x", "Pad X", -100, 100, 0)));
+        addParam(quiet(intParam("pad_y", "Pad Y", -100, 100, 0)));
+        addParam(quiet(intParam("pad_press", "Pad Press", 0, 100, 0)));
+        for (int l = 0; l < 2; ++l)
+        {
+            const std::string n = std::to_string(l + 1);
+            addParam(choiceParam(("lfo" + n + "_shape").c_str(), ("LFO " + n + " Shape").c_str(), kLfoShapes, l ? 5 : 0));
+            addParam(choiceParam(("lfo" + n + "_rate").c_str(), ("LFO " + n + " Rate").c_str(), kLfoRates, l ? 2 : 4));
+        }
+        for (int c = 0; c < kCables; ++c)
+        {
+            const std::string i = "cable" + std::to_string(c + 1), n = "Cable " + std::to_string(c + 1);
+            addParam(choiceParam((i + "_from").c_str(), (n + " From").c_str(), kSourceNames, 0));
+            addParam(choiceParam((i + "_to").c_str(), (n + " To").c_str(), kTargetNames, 0));
+            addParam(floatParam((i + "_amount").c_str(), (n + " Amount").c_str(), -100.0f, 100.0f, 50.0f, "%", 0));
+        }
+
         if (numParams() != kNumParams) mpc::log("LoopShifter: parameter count mismatch");
+        enableMpe();
 
         loadLoops();
         for (int t = 0; t < kTracks; ++t)
@@ -548,6 +621,8 @@ public:
         heldNotes_ = 0;
         holdClock_ = 0.0;
         lastCycle_ = -1;
+        mpeIn_.reset(); letGo();
+        beatEnv_ = pressure_ = 0.0f;
         outGain_ = dbToGain(get(kOutput));
         for (int t = 0; t < kTracks; ++t) { tracks_[t].gL = tracks_[t].gR = 0.0f; }
     }
@@ -604,6 +679,8 @@ public:
         const int vp = getInt(kVariation);
         if (vp != lastVariationParam_) { lastVariationParam_ = vp; variation_ = vp; }
 
+        readPads();
+        readCables();
         updateBlockControls(bpm);
         bpmOut_.store((float)bpm, std::memory_order_relaxed);
 
@@ -621,14 +698,35 @@ public:
             while (ev < ctx.numMidiEvents && ctx.midi[ev].sampleOffset <= i)
             {
                 const mpc::MidiEvent& m = ctx.midi[ev++];
+                if (mpeIn_.handle(m))       // where the finger is and how hard it presses
+                {
+                    const int ch = m.channel();
+                    pads_.move(ch, mpeIn_.settings().isNoteChannel(ch) ? mpeIn_.bend(ch) : 0.0f, mpeIn_.slide(ch));
+                    // the place can arrive just after the note: a pad that has only just started the loops starts them again, twisted
+                    if (padsOn_ && setTwist() && heldNotes_ > 0 && (midiHold || !hostPlaying) && holdClock_ < 0.02 * bpm / 60.0)
+                    { holdClock_ = 0.0; for (auto& t : tracks_) t.lastStep = -1; }
+                    continue;
+                }
+                const int kind = m.data[0] & 0xF0;
+                if (kind == 0xD0) pressure_ = (float)m.data[1] / 127.0f;
+                else if (kind == 0xA0) pressure_ = (float)m.data[2] / 127.0f;
+                else if (kind == 0xB0 && m.data[1] == 1) wheel_ = (float)m.data[2] / 127.0f;
                 if (m.isNoteOn())
                 {
+                    padCh_ = m.channel();
+                    if (padsOn_) { ++padNotes_[padCh_]; padAge_[padCh_] = ++padCount_; pads_.noteOn(padCh_); twist_[xFreeze] = 0.0f; }   // a new pad freezes a new slice
                     pickVariation(m.note() % 12);
                     if (heldNotes_ == 0 && (midiHold || !hostPlaying)) { holdClock_ = 0.0; for (auto& t : tracks_) t.lastStep = -1; }
                     ++heldNotes_;
+                    if (padsOn_) setTwist();
                 }
-                else if (m.isNoteOff()) { if (heldNotes_ > 0) --heldNotes_; }
-                else if (m.isAllNotesOff()) heldNotes_ = 0;
+                else if (m.isNoteOff())
+                {
+                    if (heldNotes_ > 0) --heldNotes_;
+                    const int ch = m.channel();
+                    if (padNotes_[ch] > 0 && --padNotes_[ch] == 0) { pads_.noteOff(ch); padAge_[ch] = 0; setTwist(); }
+                }
+                else if (m.isAllNotesOff()) { heldNotes_ = 0; letGo(); }
             }
 
             // ---- clock -------------------------------------------------------------------
@@ -636,6 +734,8 @@ public:
             double clock;   // in beats
             if (midiHold || !hostPlaying) { running = heldNotes_ > 0; clock = holdClock_; }   // pads audition when stopped
             else                          { running = true;            clock = ppq; }
+            modBeat_ = running ? clock : modBeat_ + beatsPerSample;
+            if (numPlugged_ > 0 && --modWait_ <= 0) { modWait_ = kModFrames; moveTargets(running); updateBlockControls(bpm); }
 
             if (running)
             {
@@ -657,6 +757,7 @@ public:
             {
                 Track& k = tracks_[t];
                 float x = renderVoices(k);
+                if (t == 0 && followBeat_) { const float a = std::fabs(x); beatEnv_ = a > beatEnv_ ? beatEnv_ + 0.02f * (a - beatEnv_) : beatEnv_ * 0.99985f; }
                 if (k.filterOn) x = k.svf.process(x);
                 if (k.crushMix > 0.0f)
                 {
@@ -714,6 +815,8 @@ public:
             ppq += beatsPerSample;
             if (heldNotes_ > 0) holdClock_ += beatsPerSample;
         }
+        if (padsOn_) { pads_.advance((float)ctx.numFrames / (float)kSR); setTwist(); }
+        showPads();
     }
 
     // State beyond the parameters: the remix seed, then (2.1) the file loaded into each slot.
@@ -765,6 +868,7 @@ public:
     // Browser lists: the value text of Place / Folder / File is the entry the knob points at.
     bool formatValue(int index, float plain, std::string& out) override
     {
+        if (index >= kFirst23) return false;
         if (index >= kFirst22)
         {
             const bool bar = index >= kBarText && index < kBarText + kTracks, loop = index >= kLoopText && index < kLoopText + kTracks;
@@ -793,6 +897,7 @@ public:
     }
 
 private:
+    struct StepPlan { bool gap = false; int slice = 0; bool rev = false; float pitch = 0.0f, gain = 1.0f; int reps = 1; };
     struct Track
     {
         Voice voice[2];
@@ -802,12 +907,110 @@ private:
         float crushHold_ = 1.0f, crushLevels = 32768.0f, crushMix = 0.0f, crushHold = 0.0f, crushCount = 0.0f;
         float tgL = 0, tgR = 0, gL = 0, gR = 0;
         float sendDelay = 0, sendVerb = 0;
-        long  lastStep = -1;
+        long  lastStep = -1, frozen = 0;
+        StepPlan played[16];                 // what each step of the bar last played, for the picture while a cable moves the remix
+        uint32_t heard = 0;                  // which of them have played
         int   ratchetLeft = 0;
         double ratchetNext = 0.0, ratchetEvery = 0.0;
         int   ratchetSlice = 0; bool ratchetRev = false; float ratchetPitch = 0.0f, ratchetGain = 1.0f;
         StepRand rnd[kVariations][kMaxSteps];
     };
+
+    // ---- pad corners (2.3) ---------------------------------------------------------------------
+    void readPads()
+    {
+        const bool was = padsOn_;
+        padsOn_ = getBool(kPads);
+        mpc::MpeSettings ms = mpe();
+        if (padsOn_) ms.enabled = true;                       // one switch: the corners need per-note input
+        if (ms.enabled != mpeOn_) { mpeOn_ = ms.enabled; pressure_ = 0.0f; mpeIn_.reset(); }
+        mpeIn_.setSettings(ms);
+        const mpc::MpePerformance pf = mpePerformance(); pressOn_ = pf.pressOn; slideOn_ = pf.slideOn;
+        pads_.set(padsOn_, getInt(kPadStyle) == 1);
+        if (was && !padsOn_) letGo();
+        if (padsOn_) setTwist();                              // a corner's job may have been swapped
+    }
+    void letGo()
+    {
+        pads_.reset();
+        for (int c = 0; c < 16; ++c) { padNotes_[c] = 0; padAge_[c] = 0; }
+        setTwist();
+    }
+    // Works out how strongly each twist applies: from the pad struck last among those still held. True when that changed.
+    bool setTwist()
+    {
+        lead_ = -1;
+        for (int c = 0; c < 16; ++c) if (padAge_[c] > 0 && (lead_ < 0 || padAge_[c] > padAge_[lead_])) lead_ = c;
+        float now[kTwists] = {};
+        if (padsOn_ && lead_ >= 0)
+        {
+            const bool slide = getInt(kPadStyle) == 1;
+            const int hit = pads_.cornerOn(lead_);
+            for (int c = 0; c < 4; ++c) now[clampInt(getInt(kCorner + c), 0, kTwists - 1)] += slide ? pads_.weight(lead_, c) : (hit == c ? 1.0f : 0.0f);
+        }
+        bool changed = false;
+        const bool frozen = twist_[xFreeze] > 0.5f;
+        twisted_ = false;
+        for (int x = 1; x < kTwists; ++x)
+        {
+            const float v = now[x] < 0.02f ? 0.0f : std::fmin(1.0f, now[x]);
+            if (v != twist_[x]) { twist_[x] = v; changed = true; }
+            if (v > 0.0f) twisted_ = true;
+        }
+        if (!frozen && twist_[xFreeze] > 0.5f) for (auto& t : tracks_) t.frozen = t.lastStep;
+        return changed;
+    }
+    float pressNow() const { return mpeOn_ ? !pressOn_ ? 0.0f : std::max(mpeIn_.pressure(padCh_), mpeIn_.masterPressure()) : pressure_; }
+    void showPads()
+    {
+        const int c = padsOn_ && lead_ >= 0 ? pads_.cornerOn(lead_) : -1;
+        const bool on = padsOn_ && lead_ >= 0;
+        padShow_.store(!padsOn_ ? 0 : c < 0 ? 1 : 2 + c, std::memory_order_relaxed);
+        padAt_[0].store(on ? (int)std::lround(pads_.shownX() * 100.0f) : 0, std::memory_order_relaxed);
+        padAt_[1].store(on ? (int)std::lround(pads_.shownY() * 100.0f) : 0, std::memory_order_relaxed);
+        padAt_[2].store(on ? (int)std::lround(pressNow() * 100.0f) : 0, std::memory_order_relaxed);
+    }
+
+    // ---- the mod matrix (2.3) ------------------------------------------------------------------
+    void readCables()
+    {
+        const int was = numPlugged_;
+        numPlugged_ = 0; followBeat_ = remixCables_ = false;
+        for (int c = 0; c < kCables; ++c)
+        {
+            const int from = getInt(kCable + 3 * c), to = getInt(kCable + 3 * c + 1); const float amt = get(kCable + 3 * c + 2) * 0.01f;
+            if (from <= sOff || to <= dOff || std::fabs(amt) < 0.005f) continue;
+            plugged_[numPlugged_++] = { from, to, amt };
+            if (from == sBeat) followBeat_ = true;
+            if (to >= dWild) remixCables_ = true;
+        }
+        if (!followBeat_) beatEnv_ = 0.0f;
+        if (numPlugged_ == 0 && was > 0) { for (float& m : mod_) m = 0.0f; modRate_ = 1.0; modWait_ = 0; }
+        if (!remixCables_) for (auto& t : tracks_) t.heard = 0;
+    }
+    float sourceNow(int s, bool running) const
+    {
+        switch (s)
+        {
+            case sLfo1: case sLfo2: { const int l = s - sLfo1; return lfo(getInt(kLfo + l * 2), kLfoBeats[clampInt(getInt(kLfo + l * 2 + 1), 0, 7)], modBeat_, 77u + (uint32_t)l * 1000u); }
+            case sBar: { const double x = modBeat_ * 0.25; return running ? (float)(x - std::floor(x)) : 0.0f; }
+            case sBeat: return std::fmin(1.0f, beatEnv_ * 2.4f);
+            case sRandom: return hash01((int64_t)std::floor(modBeat_ * 4.0), 4242u) * 2.0f - 1.0f;
+            case sPress: return pressNow();
+            case sPadX: return mpeOn_ ? clamp(padsOn_ ? pads_.shownX() : mpeIn_.bend(padCh_), -1.0f, 1.0f) : 0.0f;
+            case sPadY: return mpeOn_ && slideOn_ ? clamp(mpeIn_.slide(padCh_) * 2.0f - 2.0f * MpeInput::kSlideNeutral, -1.0f, 1.0f) : 0.0f;
+            case sWheel: return wheel_;
+            default: return 0.0f;
+        }
+    }
+    void moveTargets(bool running)      // every kModFrames samples while a cable is plugged in
+    {
+        float to[kTargets] = {};
+        for (int c = 0; c < numPlugged_; ++c) to[plugged_[c].to] += plugged_[c].amount * sourceNow(plugged_[c].from, running);
+        for (int d = 1; d < kTargets; ++d) mod_[d] = d >= dWild ? to[d] : mod_[d] + 0.215f * (to[d] - mod_[d]);   // 3 ms, so a square LFO doesn't click
+        modRate_ = mod_[dTune] == 0.0f ? 1.0 : std::exp2((double)clamp(mod_[dTune], -2.0f, 2.0f));                // full amount = an octave
+    }
+    float moved(float v, int target, float lo) const { return mod_[target] == 0.0f ? v : clamp(v + mod_[target], lo, 1.0f); }
 
     // ---- per-block controls (pow/tan once per block) -----------------------------------------
     void updateBlockControls(double bpm)
@@ -817,12 +1020,13 @@ private:
         {
             Track& k = tracks_[t];
             const bool mute = getBool(tp(t, tMute));
-            const float level = mute ? 0.0f : dbToGain(get(tp(t, tLevel)));
+            float level = mute ? 0.0f : dbToGain(get(tp(t, tLevel)));
+            if (numPlugged_ > 0) level *= clamp(1.0f + mod_[dVolume], 0.0f, 2.0f) * clamp(1.0f + mod_[dLoop1 + t], 0.0f, 2.0f);
             float pl, pr;
             equalPowerPan(get(tp(t, tPan)) * 0.01f, pl, pr);
             k.tgL = level * pl; k.tgR = level * pr;
 
-            const float f = get(tp(t, tFilter)) * 0.01f;   // -1 LP .. +1 HP
+            const float f = moved(get(tp(t, tFilter)) * 0.01f, dFilter, -1.0f);   // -1 LP .. +1 HP
             k.filterOn = std::fabs(f) > 0.01f;
             if (k.filterOn)
             {
@@ -830,12 +1034,12 @@ private:
                 if (f < 0.0f) k.svf.set(19000.0f * std::exp2(-a * 6.6f), 1.2f - 0.6f * a, false);   // 19k -> ~200 Hz
                 else          k.svf.set(20.0f * std::exp2(a * 8.0f), 1.2f - 0.6f * a, true);        // 20 Hz -> ~5 kHz
             }
-            const float c = get(tp(t, tCrush)) * 0.01f;
+            const float c = moved(get(tp(t, tCrush)) * 0.01f, dCrush, 0.0f);
             k.crushMix = std::fmin(1.0f, c * 3.0f);
             k.crushHold_ = 1.0f + c * c * 24.0f;
             k.crushLevels = std::exp2(16.0f - c * 12.0f) * 0.5f;
-            k.sendDelay = get(tp(t, tDelay)) * 0.01f;
-            k.sendVerb = get(tp(t, tReverb)) * 0.01f;
+            k.sendDelay = moved(get(tp(t, tDelay)) * 0.01f, dEcho, 0.0f);
+            k.sendVerb = moved(get(tp(t, tReverb)) * 0.01f, dReverb, 0.0f);
         }
         const double beats = kDelayBeats[clampInt(getInt(kDelayTime), 0, 5)];
         delaySamples_ = clampInt((int)(beats * 60.0 / bpm * kSR), 1, (int)delayL_.size() - 1);
@@ -877,31 +1081,46 @@ private:
     }
 
     // What step s of a track plays: used by the sequencer, and by the picture of it, so the two always agree.
-    struct StepPlan { bool gap = false; int slice = 0; bool rev = false; float pitch = 0.0f, gain = 1.0f; int reps = 1; };
-    StepPlan planStep(int t, int s, int steps)
+    StepPlan planStep(int t, int s, int steps, bool frozen = false)
     {
         StepPlan p;
         p.slice = s;
-        const float density = get(tp(t, tDensity)) * 0.01f;
-        if (variation_ == 0 || getBool(kKeep + t))
+        const float density = moved(get(tp(t, tDensity)) * 0.01f, dDensity, 0.0f);
+        const bool plain = variation_ == 0;
+        if ((plain && !twisted_) || getBool(kKeep + t))
         {
-            p.gap = density <= 0.0f;      // the untouched loop still honours Density = 0 as "silence", nothing else
+            p.gap = get(tp(t, tDensity)) <= 0.0f;      // the untouched loop still honours Density = 0 as "silence", nothing else
+            return p;
+        }
+        if (twist_[xFreeze] > 0.5f && !frozen)      // every step plays the one that was sounding (or the last one before it that did)
+        {
+            const long at = std::max(0L, tracks_[t].frozen);
+            for (int back = 0; back < 16; ++back)
+            {
+                const StepPlan q = planStep(t, (int)(((at - back) % steps + steps) % steps), steps, true);
+                if (!q.gap) return q;
+            }
+            p.gap = true;
             return p;
         }
         ensureVariation(variation_);
         const StepRand& r = tracks_[t].rnd[variation_][s];
-        const float wild = get(kWild) * 0.02f;
-        auto amount = [&](int which) { return std::fmin(1.0f, get(tp(t, which)) * 0.01f * wild); };
+        if (r.vel < twist_[xOriginal]) return p;
+        const float wild = plain ? 0.0f : mod_[dWild] == 0.0f ? get(kWild) * 0.02f : clamp(get(kWild) * 0.01f + mod_[dWild], 0.0f, 1.0f) * 2.0f;
+        auto amount = [&](int which, int target = dOff) { return std::fmin(1.0f, moved(get(tp(t, which)) * 0.01f, target, 0.0f) * wild); };
         if (density <= 0.0f || r.gate >= 1.0f - (1.0f - density) * wild) { p.gap = true; return p; }
-        if (r.shuffle < amount(tShuffle)) p.slice = (int)(r.target * (float)steps) % steps;
-        p.rev = r.rev < amount(tReverse);
+        if (s % 16 != 0 && r.gate >= 1.0f - 0.65f * twist_[xThin]) { p.gap = true; return p; }      // the bar's first step always stays
+        if (r.shuffle < std::fmax(amount(tShuffle, dShuffle), 0.9f * twist_[xShuffle])) p.slice = (int)(r.target * (float)steps) % steps;
+        p.rev = r.rev < std::fmax(amount(tReverse, dReverse), twist_[xReverse]);
         if (r.pitch < amount(tPitch))
         {
             static const float jumps[5] = { 12.0f, -12.0f, 7.0f, -5.0f, 24.0f };
             p.pitch = jumps[(int)(r.pitchPick * 5.0f) % 5];
         }
+        if (r.pitch < twist_[xOctUp]) p.pitch = 12.0f;
+        if (r.pitch < twist_[xOctDown]) p.pitch = -12.0f;
         p.gain = 1.0f - amount(tDynamics) * 0.8f * r.vel;
-        if (r.rep < amount(tRepeat) * 0.6f) p.reps = 2 + (int)(r.repPick * 3.0f);   // 2..4
+        if (r.rep < std::fmax(amount(tRepeat, dRepeat) * 0.6f, 0.85f * twist_[xRepeat])) p.reps = 2 + (int)(r.repPick * 3.0f);   // 2..4
         return p;
     }
 
@@ -924,7 +1143,8 @@ private:
             const Loop& loop = *cur_[t][clampInt(getInt(tp(t, tLoop)), 0, kSlots - 1)];
             for (int s = 0; s < 16; ++s)
             {
-                const StepPlan p = planStep(t, viewBar_[t] * 16 + s, steps);
+                // a cable changes the remix from moment to moment, so then the picture shows what each step last played
+                const StepPlan p = remixCables_ && (k.heard >> s & 1) ? k.played[s] : planStep(t, viewBar_[t] * 16 + s, steps);
                 int colour = 0, shape = 0;
                 if (!p.gap && loop.frames() >= 64)
                 {
@@ -954,7 +1174,7 @@ private:
     // cost the MPC's screen thread time, so the slices are sent at most 7 times a second.
     void screenLoop()
     {
-        std::string shown[kNumParams - kFirst22];
+        std::string shown[kFirst23 - kFirst22];
         int tick = 0;
         while (!quit_.load())
         {
@@ -965,6 +1185,8 @@ private:
                 if (getInt(index) != value) setFromWorker(index, param(index).toNormalised((float)value));
             };
             show(kPlayhead, viewStep_.load());
+            show(kPadShow, padShow_.load(std::memory_order_relaxed));
+            for (int a = 0; a < 3; ++a) show(kPadX + a, padAt_[a].load(std::memory_order_relaxed));
             if (pickedVariation_.exchange(false)) notifyHostParameterChanged(kVariation);
             if (++tick % 5) continue;
             for (int c = 0; c < kCells && !quit_.load(); ++c)
@@ -1008,6 +1230,7 @@ private:
         if (loop.frames() < 64) return;
 
         const StepPlan p = planStep(t, s, steps);
+        if (remixCables_) { k.played[s % 16] = p; k.heard |= 1u << (s % 16); }
         if (p.gap) { for (auto& v : k.voice) if (v.active) cut(v); return; }
 
         startSlice(t, p.slice, steps, p.rev, p.pitch, p.gain);
@@ -1073,12 +1296,12 @@ private:
 
             // envelope: attack, end-of-slice fade, release on cut
             if (v.env < 1.0f) v.env = std::fmin(1.0f, v.env + step);
-            const double remain = (v.rate > 0.0 ? (v.hi - v.pos) : (v.pos - v.lo)) / std::fabs(v.rate);
+            const double remain = (v.rate > 0.0 ? (v.hi - v.pos) : (v.pos - v.lo)) / std::fabs(v.rate * modRate_);
             float endFade = remain < fadeSamples_ ? (float)remain * step : 1.0f;
             if (v.releasing) { v.release -= step; if (v.release <= 0.0f) { v.active = false; continue; } }
             out += s * v.gain * v.env * endFade * v.release;
 
-            v.pos += v.rate;
+            v.pos += v.rate * modRate_;
             if (v.pos >= v.hi || v.pos < v.lo) v.active = false;
         }
         return out;
@@ -1175,8 +1398,8 @@ private:
     {
         // Programs set only what they name; build from the defaults so the order stays right.
         auto base = [this]() {
-            std::vector<float> v((size_t)numParams());
-            for (int i = 0; i < numParams(); ++i) v[(size_t)i] = param(i).def;
+            std::vector<float> v((size_t)kFirst23);           // stops before the pads and cables, so a program never switches them
+            for (int i = 0; i < kFirst23; ++i) v[(size_t)i] = param(i).def;
             return v;
         };
         auto setT = [](std::vector<float>& v, int t, int p, float x) { v[(size_t)tp(t, p)] = x; };
@@ -1648,10 +1871,21 @@ private:
     std::atomic<bool> restore_ { false }, quit_ { false };
     std::thread worker_, screen_;
 
+    // ---- 2.3 pads and cables (audio thread, but for the four values the screen follows)
+    MpeInput mpeIn_;
+    MpcePads pads_;
+    bool  padsOn_ = false, mpeOn_ = false, pressOn_ = true, slideOn_ = true, twisted_ = false, followBeat_ = false, remixCables_ = false;
+    int   padCh_ = 0, lead_ = -1, padNotes_[16] = {}, numPlugged_ = 0, modWait_ = 0;
+    uint32_t padAge_[16] = {}, padCount_ = 0;
+    float twist_[kTwists] = {}, mod_[kTargets] = {}, pressure_ = 0.0f, wheel_ = 0.0f, beatEnv_ = 0.0f;
+    double modBeat_ = 0.0, modRate_ = 1.0;
+    struct Cable { int from, to; float amount; } plugged_[kCables] = {};
+    std::atomic<int> padShow_ { 0 }, padAt_[3] = {};
+
     // ---- 2.2 pages
     std::string rowNames_[kRows], pathName_;              // guarded by brMutex_
-    std::atomic<int64_t> lastTouch_[kNumParams - kFirst22] = {};
-    std::atomic<bool> wasOn_[kNumParams - kFirst22] = {}, tapped_[kNumParams - kFirst22] = {};
+    std::atomic<int64_t> lastTouch_[kFirst23 - kFirst22] = {};
+    std::atomic<bool> wasOn_[kFirst23 - kFirst22] = {}, tapped_[kFirst23 - kFirst22] = {};
     std::atomic<uint8_t> viewColour_[kCells] = {}, viewShape_[kCells] = {};
     std::atomic<int> viewStep_ { 0 }, viewBars_[kTracks] = {};   // viewBars_: bar * 16 + bars
     std::atomic<bool> pickedVariation_ { false };

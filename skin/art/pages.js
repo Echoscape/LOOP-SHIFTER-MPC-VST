@@ -23,7 +23,7 @@ function lane(c,y,n){plate(c,14,y,184,CH,{cut:12});hex(c,42,y+55,19,n,24)}
 function legend(c,x,y){const sm=(X,f,b,sh)=>{c.save();c.translate(X,y-20);c.scale(.52,.52);slice(c,CW,CH,f,b);if(sh)wave(c,CW,CH,...sh);c.restore()};
  const items=[[()=>{for(let i=0;i<3;i++)sm(i*27,i*7,0)},81,'in order'],[()=>{[9,1,14].forEach((f,i)=>sm(i*27,f,0))},81,'shuffled'],[()=>sm(0,8,0,[4,0,1,1]),27,'backwards'],[()=>sm(0,12,0,[4,0,0,3]),27,'repeats'],[()=>sm(0,3,1),27,'pitch']];
  for(const [d,w,t] of items){c.save();c.translate(x,0);d();c.restore();T(c,t,x+w+8,y,F.s(25),SOFT,'left');c.font=F.s(25);x+=w+8+c.measureText(t).width+20}}
-function head(c){arrows(c,40,33,22);chrome(c,'LOOP SHIFTER',74,35,42);legend(c,440,35)}
+function head(c,plain){arrows(c,40,33,22);chrome(c,'LOOP SHIFTER',74,35,42);if(!plain)legend(c,440,35)}
 
 // ---- REMIX
 bg('bg_remix',c=>{night(c,1280,628,7);head(c);for(let t=0;t<4;t++)lane(c,LY(t),t+1);
@@ -31,8 +31,9 @@ bg('bg_remix',c=>{night(c,1280,628,7);head(c);for(let t=0;t<4;t++)lane(c,LY(t),t
 ['ORIGINAL','1','2','3','4','5','6','7','8','9','10','11'].forEach((t,i)=>choice('remix'+i,16+(i%6)*131,426+(i/6|0)*98,125,92,t,i?46:27,CYAN));
 strip('wild',812+8,470,206,44,FRAMES,(c,_,v)=>bar(c,10,12,186,20,v,PINK));
 strip('evolve',1042+8,470,206,44,FRAMES,(c,_,v)=>bar(c,10,12,186,20,v,CYAN));
-button('new',812,526,300,90,'NEW REMIXES',42,CYAN,PINK);
-button('back',1124,526,140,90,'GO BACK',31,'#b79bff','#ff8fe4');
+button('new',812,526,222,90,'NEW REMIXES',38,CYAN,PINK);
+button('back',1044,526,106,90,'GO BACK',28,'#b79bff','#ff8fe4');
+button('to_pads',1160,526,104,90,'PADS',34,CYAN,'#b79bff');
 
 // ---- LOOP 1 to 4
 const KNOBS=[['SHUFFLE',0],['REVERSE',0],['DENSITY',0],['PITCH',0],['DYNAMICS',0],['REPEAT',0],['TUNE',1],['LEVEL',0],['PAN',1],['FILTER',1],['CRUSH',0],['DELAY',0],['REVERB',0]];
@@ -69,6 +70,57 @@ MIXER.forEach((_,i)=>strip('mix'+i,MX(i)+27,62,78,296,FRAMES,(c,_,v)=>bar(c,22,1
 ['1/16','1/8','1/8 DOT','1/4','1/4 DOT','1/2'].forEach((t,i)=>choice('echo'+i,30+(i%3)*153,468+(i/3|0)*70,146,62,t,32));
 choice('play0',522,468,346,62,'WITH THE MPC',30);choice('play1',522,538,346,62,'WHILE A PAD IS HELD',30);
 choice('sync0',904,468,346,62,'KEEP THE PITCH',30);choice('sync1',904,538,346,62,'PITCH FOLLOWS TEMPO',30);
+
+// ---- PADS (2.3): the pad with what each corner does, and beside it the four loops, so a held corner is seen as well as heard
+const TWISTS=['NOTHING','SHUFFLE','REVERSE','REPEAT','THIN OUT','OCTAVE UP','OCTAVE DOWN','FREEZE','ORIGINAL'], PX=14, PY=82, QW=196, QH=164;
+bg('bg_pads',c=>{night(c,1280,628,85);head(c);
+ for(let t=0;t<4;t++)hex(c,428,LY(t)+39,17,t+1,22);
+ plate(c,540,432,440,186);T(c,'HOLD A PAD',560,456,F.b(28),CYAN,'left');['Its note picks the remix.','Its corner twists it while you hold.','A loop on KEEP stays as it is.','Double-tap a corner to change it.','The track\'s own MPE must be on too.'].forEach((t,i)=>T(c,t,560,488+i*28,F.s(25),i<4?WHITE:'#fff35c','left'));
+ plate(c,988,432,278,186);['LEFT-RIGHT','UP-DOWN','PRESS'].forEach((t,i)=>T(c,t,1008,454+i*33,F.b(25),SOFT,'left'))});
+button('to_mpe',998,560,88,50,'MPE',28,'#b79bff','#ff8fe4');button('to_cables',1100,560,156,50,'CABLES',28,CYAN,PINK);button('from_cables',1140,10,126,50,'PADS',28,CYAN,'#b79bff');
+strip('pad',PX,PY,2*QW,2*QH,6,(c,i)=>{for(let k=0;k<4;k++){const x=(k%2)*QW,y=(k>>1)*QH,on=i==k+2;
+ plate(c,x+4,y+4,QW-8,QH-8,on?{fill:'#5a2f9e',edge:'#ffffff',width:5,cut:18}:{cut:18,fill:i?'rgba(38,26,98,.95)':'rgba(16,11,46,.92)',edge:i?(k%2?PINK:CYAN):EDGE,width:i?3:2})}});
+function twist(c,i,w,h){const m=w/2,y=h*.40;c.save();c.lineCap='round';c.lineJoin='round';
+ const arrow=(x0,y0,x1,y1,k)=>{const a=Math.atan2(y1-y0,x1-x0);c.strokeStyle=k;c.lineWidth=7;c.beginPath();c.moveTo(x0,y0);c.lineTo(x1,y1);for(const s of[2.5,-2.5]){c.moveTo(x1+18*Math.cos(a+s),y1+18*Math.sin(a+s));c.lineTo(x1,y1)}c.stroke()};
+ const cell=(x,k,X=26,H=52,a=1)=>{c.globalAlpha=a;box(c,x-X/2,y-H/2,X,H,6);c.fillStyle=k<0?'rgba(8,5,30,.8)':hue(k);c.fill();if(k<0){c.lineWidth=2;c.strokeStyle='rgba(185,182,230,.6)';c.stroke()}c.globalAlpha=1};
+ if(i==0){c.strokeStyle=SOFT;c.lineWidth=6;c.beginPath();c.moveTo(m-18,y);c.lineTo(m+18,y);c.stroke()}
+ if(i==1)[.65,.1,1,.35].forEach((k,n)=>cell(m-48+n*32,k));
+ if(i==2)arrow(m+48,y,m-48,y,'#ffffff');
+ if(i==3)[0,1,2,3].forEach(n=>cell(m-48+n*32,.12,22,52-n*9,1-n*.17));
+ if(i==4)[0,-1,-1,1].forEach((k,n)=>cell(m-48+n*32,k));
+ if(i==5)arrow(m,y+30,m,y-30,'#fff35c');if(i==6)arrow(m,y-30,m,y+30,'#fff35c');
+ if(i==7)[0,1,2,3].forEach(n=>cell(m-48+n*32,.55));
+ if(i==8)[0,.33,.66,1].forEach((k,n)=>cell(m-48+n*32,k));
+ c.restore();T(c,TWISTS[i],m,h*.80,F.b(27),i?WHITE:SOFT,'center',w-20)}
+strip('twist',0,0,QW,QH,9,(c,i)=>twist(c,i,QW,QH));
+choice('pads',18,436,192,178,'MPCe PADS',36,CYAN,'tap: on / off');
+choice('hit',222,436,304,84,'HIT',36,PINK,'keeps the corner you strike');choice('slide',222,530,304,84,'SLIDE',36,PINK,'blends as your finger moves');
+
+// ---- CABLES (2.3): six cables, each from a source to a target, and two LFOs
+const SOURCES=['OFF','LFO 1','LFO 2','BAR','LOOP 1 BEAT','STEP RANDOM','PAD PRESS','PAD LEFT-RIGHT','PAD UP-DOWN','MOD WHEEL'], TARGETS=['','ALL','1','2','3','4','TUNE','FILT','CRUSH','ECHO','VERB','WILD','SHUF','REV','DENS','RPT'];
+const RX=i=>14+(i/3|0)*634, RY=i=>76+(i%3)*134, SHAPES=['SINE','TRIANGLE','RAMP UP','RAMP DOWN','SQUARE','RANDOM','DRIFT'], RATES=['1/16','1/8','1/4','1/2','1 BAR','2 BARS','4 BARS','8 BARS'];
+const IC=88, CX=112, CWD=394;
+bg('bg_cables',c=>{night(c,1280,628,97);head(c,1);T(c,'Double-tap a square to choose. Drag a cable for how much.',400,35,F.s(26),SOFT,'left');for(let i=0;i<6;i++){plate(c,RX(i),RY(i),618,126);c.fillStyle='rgba(185,182,230,.45)';for(let k=0;k<27;k++){c.beginPath();c.arc(RX(i)+CX+10+k*(CWD-20)/26,RY(i)+50,2,0,7);c.fill()}}
+ for(let l=0;l<2;l++){plate(c,RX(l*3),484,618,134);T(c,'LFO '+(l+1),RX(l*3)+22,551,F.b(34),l?PINK:CYAN,'left')}});
+const wavy=[t=>Math.sin(t*6.283),t=>t<.25?4*t:t<.75?2-4*t:4*t-4,t=>2*t-1,t=>1-2*t,t=>t<.5?1:-1,t=>[.5,-.8,.9,-.2,.1][Math.min(4,t*5|0)],t=>.8*Math.sin(t*5)*Math.cos(t*9+1)];
+const curve=(c,x,y,w,h,f)=>{c.beginPath();for(let i=0;i<=80;i++)c[i?'lineTo':'moveTo'](x+w*i/80,y-h*f(Math.min(.9999,i/80)));c.stroke()};
+const socket=(c,k,on)=>plate(c,3,3,IC-6,IC-6,{cut:14,fill:on?'rgba(30,20,84,.98)':'rgba(10,7,34,.95)',edge:on?k:EDGE,width:3});
+strip('source',0,0,IC,IC,10,(c,i)=>{socket(c,CYAN,i);const m=IC/2;c.strokeStyle=c.fillStyle=i?WHITE:SOFT;c.lineWidth=4.5;c.lineCap=c.lineJoin='round';
+ const ar=(x,y)=>{const a=Math.atan2(y,x);c.beginPath();c.moveTo(m,m);c.lineTo(m+x,m+y);for(const s of[2.5,-2.5]){c.moveTo(m+x+11*Math.cos(a+s),m+y+11*Math.sin(a+s));c.lineTo(m+x,m+y)}c.stroke()};
+ if(!i){c.beginPath();c.moveTo(m-12,m);c.lineTo(m+12,m);c.moveTo(m,m-12);c.lineTo(m,m+12);c.stroke()}
+ if(i==1)curve(c,m-26,m,52,17,t=>Math.sin(t*6.283));if(i==2)curve(c,m-26,m,52,17,t=>4*Math.abs((t*1.5+.25)%1-.5)-1);if(i==3)curve(c,m-26,m,52,17,t=>2*t-1);
+ if(i==4)curve(c,m-26,m,52,19,t=>-1+2*(t<.1?t/.1:Math.exp((.1-t)*4)));
+ if(i==5){box(c,m-21,m-21,42,42,8);c.stroke();for(const [x,y] of[[-1,-1],[1,1],[0,0],[1,-1],[-1,1]]){c.beginPath();c.arc(m+x*11,m+y*11,4,0,7);c.fill()}}
+ if(i==6){box(c,m-24,m+10,48,12,4);c.stroke();c.beginPath();c.moveTo(m,m-24);c.lineTo(m,m+1);c.moveTo(m-9,m-8);c.lineTo(m,m+1);c.lineTo(m+9,m-8);c.stroke()}
+ if(i==7){ar(-27,0);ar(27,0)}if(i==8){ar(0,-27);ar(0,27)}if(i==9){box(c,m-12,m-25,24,50,11);c.stroke();c.beginPath();c.moveTo(m-5,m-7);c.lineTo(m+5,m-7);c.stroke()}});
+strip('target',0,0,IC,IC,16,(c,i)=>{socket(c,PINK,i);const m=IC/2;if(!i){c.strokeStyle=SOFT;c.lineWidth=4.5;c.lineCap='round';c.beginPath();c.moveTo(m-12,m);c.lineTo(m+12,m);c.moveTo(m,m-12);c.lineTo(m,m+12);c.stroke();return}
+ if(i>1&&i<6){hex(c,m,m,27,TARGETS[i],34);return}T(c,i==1?'VOL':TARGETS[i],m,m+1,F.b(26),WHITE,'center',IC-18)});
+// Thicker and brighter with more amount: pink pushes up, cyan pulls down, a thin grey wire does nothing.
+strip('cable',0,0,CWD,80,41,(c,i)=>{const v=(i-20)/20,a=Math.abs(v),k=a<.02?'#8d89b8':v>0?PINK:CYAN,Y=x=>40+(v>0?-1:1)*9*a*Math.sin(Math.PI*x);c.lineCap='round';c.strokeStyle=c.fillStyle=k;c.lineWidth=3+9*a;
+ if(a>=.02){c.shadowColor=k;c.shadowBlur=9}c.beginPath();for(let n=0;n<=60;n++)c[n?'lineTo':'moveTo'](12+(CWD-24)*n/60,Y(n/60));c.stroke();c.shadowBlur=0;for(const x of[12,CWD-12]){c.beginPath();c.arc(x,40,8,0,7);c.fill()}
+ if(a>=.02){c.fillStyle='#fff';for(const n of[.3,.7])tri(c,12+(CWD-24)*n,Y(n),7+5*a,v>0)}});
+strip('shape',0,0,220,110,7,(c,i)=>{box(c,3,3,214,104,12);c.fillStyle='rgba(10,7,34,.95)';c.fill();c.lineWidth=2;c.strokeStyle=EDGE;c.stroke();c.strokeStyle=WHITE;c.lineWidth=4.5;c.lineCap=c.lineJoin='round';curve(c,30,40,160,24,wavy[i]);T(c,SHAPES[i],110,87,F.b(26),SOFT)});
+strip('rate',0,0,220,110,8,(c,i)=>{box(c,3,3,214,104,12);c.fillStyle='rgba(10,7,34,.95)';c.fill();c.lineWidth=2;c.strokeStyle=EDGE;c.stroke();T(c,RATES[i],110,42,F.b(44));for(let k=0;k<8;k++){c.fillStyle=k==i?PINK:'rgba(185,182,230,.3)';box(c,31+k*20,82,16,10,4);c.fill()}});
 
 async function names(){await Promise.all(['italic 900 20px Exo','600 20px Tit','700 20px Tit'].map(f=>document.fonts.load(f)));return out.map(({name,x,y,w,h,frames})=>({name,x,y,w,h,frames:frames||1}))}
 function render(name){const o=out.find(o=>o.name==name),k=document.createElement('canvas');k.width=o.w;k.height=o.h*(o.frames||1);o.draw(k.getContext('2d'));return k.toDataURL('image/png').split(',')[1]}

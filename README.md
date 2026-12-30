@@ -169,11 +169,11 @@ Tests: see the top of [`tests/pages_test.cpp`](tests/pages_test.cpp) and [`tests
 
 MIT. The built-in loops are synthesized by the plugin itself, so there are no third-party samples. The reverb is a Freeverb-style design (public-domain algorithm by Jezar at Dreampoint). The browser model (`src/BrowserModel.*`) comes from the Loop Shifter 2.0 JUCE build.
 
-## Also in this repo: Loop Shifter 2 (separate plugin)
+## Older versions
 
-[`dist/`](dist/) holds the release zips of **Loop Shifter 2** 1.0.0, a different plugin (a 16-step sequencer per track with step glitch effects and a live glitch override). It installs as its own folder, `ECHOSCAPE - VST - Loop Shifter 2`, so it can sit next to Loop Shifter on the same MPC.
+Loop Shifter 2.3 is the only version kept here. It opens projects made with Loop Shifter 1.0, 2.1 and 2.2.
 
-- [MPC Gen1 (32-bit)](dist/ECHOSCAPE-Loop-Shifter-2-v1.0.0-MPC-Gen1.zip) · [MPC Gen2 (64-bit)](dist/ECHOSCAPE-Loop-Shifter-2-v1.0.0-MPC-Gen2.zip) · [Windows VST3](dist/ECHOSCAPE-Loop-Shifter-2-v1.0.0-Windows-VST3.zip) · [Windows CLAP](dist/ECHOSCAPE-Loop-Shifter-2-v1.0.0-Windows-CLAP.zip)
+**Loop Shifter 2** (1.0) was a separate plugin with a similar name and has been retired. Projects that use it need that plugin: a copy already on your MPC keeps working, and the zips are still in [this repo's history](../../tree/13c5b93eda4187af060025d2cd3763b3e4b63dc0/dist).
 
 ## Support ECHOSCAPE
 
